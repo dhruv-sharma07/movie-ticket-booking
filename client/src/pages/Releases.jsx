@@ -1,4 +1,4 @@
-import { CalendarDays, Loader2, Star } from 'lucide-react'
+import { Star } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { showApi } from '../lib/api'
@@ -12,28 +12,26 @@ const formatRuntime = (runtime) => {
 }
 
 const MovieCard = ({ movie }) => {
-  const releaseYear = new Date(movie.release_date).getFullYear()
+  const releaseYear = movie.release_date ? new Date(movie.release_date).getFullYear() : ''
   const genres = Array.isArray(movie.genres)
     ? movie.genres.slice(0, 2).map((genre) => genre.name).join(', ')
     : ''
-  const rating = movie.vote_average?.toFixed(1) || 'N/A'
+  const rating = Number(movie.vote_average) ? Number(movie.vote_average).toFixed(1) : 'N/A'
 
   return (
     <article className="movie-card hover:-translate-y-1 transition duration-300">
-      <img src={imageUrl(movie.backdrop_path)} alt={movie.title} className="movie-card__image" />
-
+      <img src={imageUrl(movie.backdrop_path || movie.poster_path) || ''} alt={movie.title} className="movie-card__image" />
       <div className="movie-card__body">
         <h3>{movie.title}</h3>
-        <p>{releaseYear} - {genres} - {movie.runtime ? formatRuntime(movie.runtime) : ''}</p>
-
+        <p>{[releaseYear, genres, movie.runtime ? formatRuntime(movie.runtime) : ''].filter(Boolean).join(' - ')}</p>
         <div className="movie-card__actions">
-          <Link to={`/movie/${movie._id}`} className="primary-button primary-button--small" onClick={() => window.scrollTo({
-            top: 0,
-            behavior: 'smooth'
-          })}>
-            Buy Ticket
+          <Link
+            to={`/movie/${movie._id}`}
+            className="primary-button primary-button--small"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            View Details
           </Link>
-
           <span className="movie-card__rating">
             <Star size={16} fill="currentColor" />
             {rating}
@@ -45,45 +43,34 @@ const MovieCard = ({ movie }) => {
 }
 
 const Releases = () => {
-  const [recentReleases, setRecentReleases] = useState([])
+  const [upcomingReleases, setUpcomingReleases] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     const fetchReleases = async () => {
       try {
-        const cachedReleases = sessionStorage.getItem("recentReleases")
-        if (cachedReleases) {
-          setRecentReleases(JSON.parse(cachedReleases))
-          setLoading(false)
-          return
-        }
-        const data = await showApi.getPublicNowPlaying()
+        const data = await showApi.getPublicUpcoming()
         if (!cancelled && data.success) {
-          const sorted = data.movies
-            .sort((a, b) => new Date(b.release_date) - new Date(a.release_date))
-          setRecentReleases(sorted)
-          sessionStorage.setItem("recentReleases", JSON.stringify(sorted))
+          const sorted = [...(data.movies || [])].sort(
+            (a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0)
+          )
+          setUpcomingReleases(sorted)
         }
       } catch (err) {
-        console.warn('[Releases] Could not fetch now playing.', err.message)
-        // Keep previous data on failure — don't clear
+        console.warn('[Releases] Could not fetch upcoming releases.', err.message)
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     fetchReleases()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-    if (loading) {
-      const text = "🎬 Loading New Releases..."
-      const subtitle = "Fetching the latest blockbuster movies for you."
-    return (
-      <>
-      <Loading text={text} subtitle={subtitle} />
-      </>
-    );
+  if (loading) {
+    return <Loading text="🎬 Loading Upcoming Releases..." subtitle="Fetching upcoming movies for you." />
   }
 
   return (
@@ -91,22 +78,21 @@ const Releases = () => {
       <section className="content-section">
         <div className="section-header">
           <h1 className="text-4xl md:text-5xl font-black bg-gradient-to-r from-red-500 to-yellow-400 bg-clip-text text-transparent tracking-tight mb-8">
-            🎬 New Releases
+            🎬 Upcoming Releases
           </h1>
         </div>
 
-       {recentReleases.length > 0 ? (
+        {upcomingReleases.length > 0 ? (
           <div className="movies-grid">
-            {recentReleases.map((movie) => (
+            {upcomingReleases.map((movie) => (
               <MovieCard key={movie._id} movie={movie} />
             ))}
           </div>
         ) : (
           <div className="no-releases">
-            <p>No new releases available at the moment.</p>
+            <p>No upcoming releases available at the moment.</p>
           </div>
         )}
-
       </section>
     </main>
   )

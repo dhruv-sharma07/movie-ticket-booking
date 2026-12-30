@@ -2,44 +2,46 @@ import { Link } from 'react-router-dom'
 import { assets } from '../assets/assets'
 
 const Footer = () => {
+  const year = new Date().getFullYear()
+
   return (
     <footer className="site-footer">
       <div className="site-footer__grid">
         <div className="site-footer__brand">
           <img src={assets.logo} alt="QuickShow" />
           <p>
-            Lorem Ipsum has been the industry's standard dummy text ever since
-            the 1500s, when an unknown printer took a galley of type and
-            scrambled it to make a type specimen book.
+            Discover now-playing and upcoming movies, find nearby theatres, pick your
+            preferred seats, and book tickets securely with instant confirmation.
           </p>
 
           <div className="store-badges">
-            <a href="/" aria-label="Get it on Google Play">
-              <img src={assets.googlePlay} alt="" />
-            </a>
-            <a href="/" aria-label="Download on the App Store">
-              <img src={assets.appStore} alt="" />
-            </a>
+            <Link to="/movies" aria-label="Browse Movies">
+              <img src={assets.googlePlay} alt="Google Play" />
+            </Link>
+            <Link to="/movies" aria-label="Explore Showtimes">
+              <img src={assets.appStore} alt="App Store" />
+            </Link>
           </div>
         </div>
 
         <div className="site-footer__links">
-          <h3>Company</h3>
+          <h3>Explore</h3>
           <Link to="/">Home</Link>
-          <Link to="/about">About us</Link>
-          <Link to="/contact">Contact us</Link>
-          <Link to="/privacy">Privacy policy</Link>
+          <Link to="/movies">Movies</Link>
+          <Link to="/theatres">Theatres</Link>
+          <Link to="/releases">Upcoming Releases</Link>
+          <Link to="/my-bookings">My Bookings</Link>
         </div>
 
         <div className="site-footer__contact">
-          <h3>Get in touch</h3>
-          <a href="tel:+11234567890">+1-212-456-7890</a>
-          <a href="mailto:contact@example.com">contact@example.com</a>
+          <h3>Support</h3>
+          <Link to="/favourite">Saved Favourites</Link>
+          <a href="mailto:support@quickshow.app">support@quickshow.app</a>
         </div>
       </div>
 
       <p className="site-footer__copyright">
-        Copyright 2025 &copy; GreatStack. All Right Reserved.
+        Copyright {year} &copy; QuickShow. All Rights Reserved.
       </p>
     </footer>
   )

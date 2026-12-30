@@ -1,25 +1,25 @@
 import { ArrowRight, Clock } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { showApi, bookingApi } from '../lib/api'
 import { useAppContext } from '../context/Appcontext'
 
 const leftRows = ['C', 'D', 'E', 'F', 'G']
+const MAX_SEATS = 10
 
-const Seat = ({ id, isSelected, isBooked, onToggle }) => {
-  return (
-    <button
-      type="button"
-      disabled={isBooked}
-      className={`seat-button${isSelected ? ' is-selected' : ''}${isBooked ? ' is-booked' : ''}`}
-      aria-label={`Seat ${id}`}
-      onClick={onToggle}
-    >
-      {id}
-    </button>
-  )
-}
+const Seat = ({ id, isSelected, isBooked, onToggle }) => (
+  <button
+    type="button"
+    disabled={isBooked}
+    className={`seat-button${isSelected ? ' is-selected' : ''}${isBooked ? ' is-booked' : ''}`}
+    aria-label={`Seat ${id}${isBooked ? ' (booked)' : isSelected ? ' (selected)' : ''}`}
+    onClick={onToggle}
+  >
+    {id}
+  </button>
+)
 
 const SeatRow = ({ row, start, end, showLabel = true, selectedSeats, occupiedSeats, onToggleSeat }) => {
   const seats = Array.from({ length: end - start + 1 }, (_, index) => start + index)
@@ -49,7 +49,9 @@ const SeatNumbers = ({ start, end, showSpacer = true, indent }) => {
     <div className="seat-row seat-row--numbers">
       {shouldShowSpacer && <div className="seat-number-spacer" />}
       {numbers.map((number) => (
-        <span key={number} className="seat-number">{number}</span>
+        <span key={number} className="seat-number">
+          {number}
+        </span>
       ))}
     </div>
   )
@@ -57,43 +59,44 @@ const SeatNumbers = ({ start, end, showSpacer = true, indent }) => {
 
 const SeatLayout = () => {
   const { id, date } = useParams()
-  const navigate = useNavigate()
-  const { getToken } = useAppContext()
+  const { openSignIn } = useClerk()
+  const { user, getToken, currency } = useAppContext()
 
   const [movie, setMovie] = useState(null)
-  const [showIdsByTime, setShowIdsByTime] = useState({})
-  const [availableTimes, setAvailableTimes] = useState([])
-  const [selectedTime, setSelectedTime] = useState(null)
-  const [selectedShowId, setSelectedShowId] = useState(null)
+  const [slots, setSlots] = useState([])
+  const [selectedSlotId, setSelectedSlotId] = useState(null)
   const [selectedSeats, setSelectedSeats] = useState([])
   const [occupiedSeats, setOccupiedSeats] = useState([])
   const [submitting, setSubmitting] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  // ---- fetch show details for this movie/date ----
+  const selectedSlot = slots.find((s) => s.showId === selectedSlotId) || null
+
   useEffect(() => {
     let cancelled = false
     const fetchShow = async () => {
-      setLoading(true)
-      setError(null)
       try {
         const data = await showApi.getSingle(id)
         if (!cancelled) {
           if (data.success && data.movie) {
             setMovie(data.movie)
-            const dateSlots = data.dateTime ? (data.dateTime[date] || []) : []
-            const times = []
-            const idMap = {}
-            dateSlots.forEach((slot) => {
-              const timeStr = new Date(slot.time).toLocaleTimeString('en-US', {
-                hour: '2-digit', minute: '2-digit', hour12: false,
-              })
-              times.push(timeStr)
-              idMap[timeStr] = slot.showid || slot.showId
-            })
-            setAvailableTimes(times)
-            setShowIdsByTime(idMap)
+            const dateSlots = data.dateTime ? data.dateTime[date] || [] : []
+            const mapped = dateSlots.map((slot) => ({
+              showId: String(slot.showid || slot.showId),
+              isoTime: slot.time,
+              showPrice: Number(slot.showPrice) || 0,
+              label: new Date(slot.time).toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              }),
+            }))
+            setSlots(mapped)
+            setSelectedSlotId(null)
+            setSelectedSeats([])
+            setOccupiedSeats([])
+            setError(null)
           } else {
             setError('Movie not found or no active shows for this date.')
           }
@@ -101,86 +104,92 @@ const SeatLayout = () => {
       } catch (err) {
         if (!cancelled) {
           console.warn('[SeatLayout] Backend unreachable.', err.message)
-          setError('Could not load show details. Please try again later.')
+          setError(err.message || 'Could not load show details. Please try again later.')
         }
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     fetchShow()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [id, date])
 
-  // ---- fetch occupied seats when a time is selected ----
-  useEffect(() => {
-    if (!selectedTime) return
-    const showId = showIdsByTime[selectedTime]
+  const fetchOccupiedSeats = useCallback(async (showId) => {
     if (!showId) return
-    setSelectedShowId(showId)
-
-    const fetchSeats = async () => {
-      try {
-        const data = await bookingApi.getOccupiedSeats(showId)
-        if (data.success) {
-          setOccupiedSeats(data.occupiedSeats || [])
-        }
-      } catch (err) {
-        console.warn('[SeatLayout] Could not fetch occupied seats.', err.message)
+    try {
+      const data = await bookingApi.getOccupiedSeats(showId)
+      if (data.success) {
+        const taken = data.occupiedSeats || []
+        setOccupiedSeats(taken)
+        setSelectedSeats((prev) => prev.filter((s) => !taken.includes(s)))
       }
+    } catch (err) {
+      console.warn('[SeatLayout] Could not fetch occupied seats.', err.message)
     }
-    fetchSeats()
-  }, [selectedTime, showIdsByTime])
+  }, [])
 
-  // Reset on date / time change
-  useEffect(() => {
-    setSelectedTime(null)
+  const handleSelectSlot = (slot) => {
+    setSelectedSlotId(slot.showId)
     setSelectedSeats([])
-    setOccupiedSeats([])
-    setSelectedShowId(null)
-  }, [date])
-
-  useEffect(() => {
-    setSelectedSeats([])
-  }, [selectedTime])
+    fetchOccupiedSeats(slot.showId)
+  }
 
   const toggleSeat = (seatId) => {
     if (occupiedSeats.includes(seatId)) return
-    setSelectedSeats((prev) =>
-      prev.includes(seatId) ? prev.filter((s) => s !== seatId) : [...prev, seatId]
-    )
+    setSelectedSeats((prev) => {
+      if (prev.includes(seatId)) {
+        return prev.filter((s) => s !== seatId)
+      }
+      if (prev.length >= MAX_SEATS) {
+        toast.error(`You can select up to ${MAX_SEATS} seats per booking.`)
+        return prev
+      }
+      return [...prev, seatId]
+    })
   }
 
   const handleCheckout = async () => {
-    if (selectedTime === null) {
-      toast.error('Please select a timing')
+    if (!selectedSlot?.showId) {
+      toast.error('Please select a show timing.')
       return
     }
     if (selectedSeats.length === 0) {
-      toast.error('Please select at least one seat')
+      toast.error('Please select at least one seat.')
       return
     }
-    if (!selectedShowId) {
-      toast.error('Show not found. Please try selecting a time again.')
+    if (!user) {
+      toast.error('Please log in to book seats.')
+      openSignIn()
       return
     }
 
     setSubmitting(true)
     try {
       const token = await getToken()
-      const data = await bookingApi.create({ showId: selectedShowId, selectedSeats }, token)
+      const data = await bookingApi.create({ showId: selectedSlot.showId, selectedSeats }, token)
       if (data?.success && data?.url) {
-        toast.success('Redirecting to payment...')
+        toast.success('Seats locked for 10 min! Redirecting to payment...')
         window.location.href = data.url
         return
       }
-      throw new Error('Could not start payment session')
+      throw new Error(data?.message || 'Could not start payment session.')
     } catch (err) {
       console.error('[SeatLayout] Booking failed:', err)
       toast.error(err.message || 'Booking failed. Please try again.')
+      if (err.status === 409) {
+        // Refresh seat map immediately if another user grabbed the seat concurrently
+        fetchOccupiedSeats(selectedSlot.showId)
+      }
     } finally {
       setSubmitting(false)
     }
   }
+
+  const totalPrice = selectedSlot?.showPrice
+    ? (Math.round(selectedSlot.showPrice * 100) * selectedSeats.length) / 100
+    : 0
 
   if (loading) {
     return (
@@ -210,16 +219,22 @@ const SeatLayout = () => {
       <aside className="timing-panel">
         <h2>Available Timings</h2>
         <div className="timing-list">
-          {availableTimes.length > 0 ? (
-            availableTimes.map((time, index) => (
+          {slots.length > 0 ? (
+            slots.map((slot) => (
               <button
-                key={`${time}-${index}`}
+                key={slot.showId}
                 type="button"
-                className={`timing-button${time === selectedTime ? ' is-active' : ''}`}
-                onClick={() => setSelectedTime(time)}
+                className={`timing-button${selectedSlot?.showId === slot.showId ? ' is-active' : ''}`}
+                onClick={() => handleSelectSlot(slot)}
               >
                 <Clock size={16} />
-                {time}
+                <span>{slot.label}</span>
+                {slot.showPrice > 0 && (
+                  <small className="ml-auto opacity-80">
+                    {currency}
+                    {slot.showPrice}
+                  </small>
+                )}
               </button>
             ))
           ) : (
@@ -236,39 +251,38 @@ const SeatLayout = () => {
           <p>SCREEN SIDE</p>
         </div>
 
+        <div className="flex flex-wrap items-center justify-center gap-6 mb-4 text-xs text-zinc-300">
+          <span className="flex items-center gap-2">
+            <span className="w-4 h-4 rounded border border-white/30 inline-block" /> Available
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="w-4 h-4 rounded bg-pink-500 inline-block" /> Selected
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="w-4 h-4 rounded bg-white/15 opacity-50 inline-block" /> Booked / Held
+          </span>
+        </div>
+
         <div className="seat-map-scroll scrollbar-thin scrollbar-thumb-rounded scrollbar-thumb-gray-400 scrollbar-track-gray-100">
           <div className="seat-map">
             <div className="premium-rows">
-              <div className="seat-row seat-row--compact">
-                <span className="seat-row__label">A</span>
-                {Array.from({ length: 9 }, (_, index) => {
-                  const seatId = `A${index + 1}`
-                  return (
-                    <Seat
-                      key={seatId}
-                      id={seatId}
-                      isSelected={selectedSeats.includes(seatId)}
-                      isBooked={occupiedSeats.includes(seatId)}
-                      onToggle={() => toggleSeat(seatId)}
-                    />
-                  )
-                })}
-              </div>
-              <div className="seat-row seat-row--compact">
-                <span className="seat-row__label">B</span>
-                {Array.from({ length: 9 }, (_, index) => {
-                  const seatId = `B${index + 1}`
-                  return (
-                    <Seat
-                      key={seatId}
-                      id={seatId}
-                      isSelected={selectedSeats.includes(seatId)}
-                      isBooked={occupiedSeats.includes(seatId)}
-                      onToggle={() => toggleSeat(seatId)}
-                    />
-                  )
-                })}
-              </div>
+              {['A', 'B'].map((row) => (
+                <div key={row} className="seat-row seat-row--compact">
+                  <span className="seat-row__label">{row}</span>
+                  {Array.from({ length: 9 }, (_, index) => {
+                    const seatId = `${row}${index + 1}`
+                    return (
+                      <Seat
+                        key={seatId}
+                        id={seatId}
+                        isSelected={selectedSeats.includes(seatId)}
+                        isBooked={occupiedSeats.includes(seatId)}
+                        onToggle={() => toggleSeat(seatId)}
+                      />
+                    )
+                  })}
+                </div>
+              ))}
               <SeatNumbers start={1} end={9} indent />
             </div>
 
@@ -308,14 +322,32 @@ const SeatLayout = () => {
           </div>
         </div>
 
+        {selectedSeats.length > 0 && (
+          <div className="mt-4 mb-2 px-5 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-zinc-200 flex flex-wrap items-center justify-center gap-4">
+            <span>
+              Seats: <strong>{selectedSeats.join(', ')}</strong> ({selectedSeats.length}/{MAX_SEATS})
+            </span>
+            {selectedSlot?.showPrice > 0 && (
+              <span>
+                Total: <strong>{currency}{totalPrice.toFixed(2)}</strong>
+              </span>
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           className="primary-button checkout-button"
           onClick={handleCheckout}
-          disabled={submitting}
+          disabled={submitting || !selectedSlot || selectedSeats.length === 0}
         >
-          {submitting ? 'Booking...' : (
-            <>Proceed to checkout<ArrowRight size={18} /></>
+          {submitting ? (
+            'Booking...'
+          ) : (
+            <>
+              Proceed to checkout
+              <ArrowRight size={18} />
+            </>
           )}
         </button>
       </section>

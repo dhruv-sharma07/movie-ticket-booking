@@ -1,6 +1,7 @@
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import Loading from './components/Loading'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
 import Movies from './pages/Movies'
 import Theatres from './pages/Theatres'
@@ -12,54 +13,109 @@ import AdminDashboard from './pages/AdminDashboard'
 import AddShows from './pages/AddShows'
 import ListShows from './pages/ListShows'
 import ListBookings from './pages/ListBookings'
-import {Toaster} from 'react-hot-toast'
 import Favourite from './pages/Favourite'
-import { useLocation } from 'react-router-dom'
 import { useAppContext } from './context/Appcontext'
 import { SignIn } from '@clerk/react'
-import { useEffect } from 'react'
+
+const AdminRoute = ({ children }) => {
+  const { user, isLoaded, isAdmin, adminLoading } = useAppContext()
+
+  if (!isLoaded || (user && adminLoading)) {
+    return <Loading text="Verifying access..." subtitle="Checking administrator permissions." />
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex justify-center items-center">
+        <SignIn fallbackRedirectUrl="/admin/dashboard" />
+      </div>
+    )
+  }
+
+  if (!isAdmin) {
+    return <Navigate to="/" replace />
+  }
+
+  return children
+}
+
+const NotFound = () => (
+  <main className="min-h-[65vh] flex flex-col items-center justify-center text-center px-6 py-24 gap-4">
+    <h1 className="text-6xl font-black text-pink-500">404</h1>
+    <h2 className="text-2xl font-bold text-white">Page not found</h2>
+    <p className="text-zinc-400 max-w-md">
+      The page you are looking for does not exist or may have moved.
+    </p>
+    <Link to="/" className="primary-button mt-2">
+      Back to Home
+    </Link>
+  </main>
+)
 
 const App = () => {
-
-
   const isAdminRoute = useLocation().pathname.startsWith('/admin')
-  const {user} = useAppContext()
-  
-//   const {pathname} = useLocation()
-
-//   useEffect(() => {
-
-//    if (pathname === "/movies") {
-//     window.scrollTo(0, 121)
-//   }
-
-// }, [pathname])
-
 
   return (
     <>
-      <Toaster />
       {isAdminRoute ? null : <Navbar />}
       <Routes>
-        <Route path='/' element={<Home />} />
-        <Route path='/movies' element={<Movies />} />
-        <Route path='/theatres' element={<Theatres />} />
-        <Route path='/releases' element={<Releases />} />
-        <Route path='/movie/:id' element={<MovieDetails />} />
-        <Route path='/movies/:id/:date' element={<SeatLayout />} />
-        <Route path='/my-bookings' element={<MyBookings />} />
-        <Route path='/favourite' element={<Favourite />} />
-        <Route path='/admin/*' element={!user ? (
-          <div className='min-h-screen flex justify-center items-center'>
-            <SignIn fallbackRedirectUrl={'/admin/dashboard'} />
-          </div>
-        ) : (
-          <Navigate to='/admin/dashboard' replace />
-        )} />
-        <Route path='/admin/dashboard' element={<AdminDashboard />} />
-        <Route path='/admin/add-shows' element={<AddShows />} />
-        <Route path='/admin/list-shows' element={<ListShows />} />
-        <Route path='/admin/list-bookings' element={<ListBookings />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/movies" element={<Movies />} />
+        <Route path="/theatres" element={<Theatres />} />
+        <Route path="/releases" element={<Releases />} />
+        <Route path="/movie/:id" element={<MovieDetails />} />
+        <Route path="/movies/:id/:date" element={<SeatLayout />} />
+        <Route path="/my-bookings" element={<MyBookings />} />
+        <Route path="/favourite" element={<Favourite />} />
+        <Route
+          path="/admin"
+          element={
+            <AdminRoute>
+              <Navigate to="/admin/dashboard" replace />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/dashboard"
+          element={
+            <AdminRoute>
+              <AdminDashboard />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/add-shows"
+          element={
+            <AdminRoute>
+              <AddShows />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/list-shows"
+          element={
+            <AdminRoute>
+              <ListShows />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/list-bookings"
+          element={
+            <AdminRoute>
+              <ListBookings />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/admin/*"
+          element={
+            <AdminRoute>
+              <Navigate to="/admin/dashboard" replace />
+            </AdminRoute>
+          }
+        />
+        <Route path="*" element={<NotFound />} />
       </Routes>
       {isAdminRoute ? null : <Footer />}
     </>

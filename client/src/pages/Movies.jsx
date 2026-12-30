@@ -1,4 +1,4 @@
-import { ArrowRight, Loader2, Star } from 'lucide-react'
+import { Star } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppContext } from '../context/Appcontext'
 import { useEffect, useRef, useState } from 'react'
@@ -13,18 +13,18 @@ const formatRuntime = (runtime) => {
 }
 
 const MovieCard = ({ movie }) => {
-  const releaseYear = new Date(movie.release_date).getFullYear()
+  const releaseYear = movie.release_date ? new Date(movie.release_date).getFullYear() : ''
   const genres = Array.isArray(movie.genres)
     ? movie.genres.slice(0, 2).map((genre) => genre.name).join(', ')
     : ''
-  const rating = movie.vote_average?.toFixed(1) || 'N/A'
+  const rating = Number(movie.vote_average) ? Number(movie.vote_average).toFixed(1) : 'N/A'
 
   return (
     <article className="movie-card hover:-translate-y-1 transition duration-300">
-      <img src={imageUrl(movie.backdrop_path)} alt={movie.title} className="movie-card__image" />
+      <img src={imageUrl(movie.backdrop_path || movie.poster_path) || ''} alt={movie.title} className="movie-card__image" />
       <div className="movie-card__body">
         <h3>{movie.title}</h3>
-        <p>{releaseYear} - {genres} - {movie.runtime ? formatRuntime(movie.runtime) : ''}</p>
+        <p>{[releaseYear, genres, movie.runtime ? formatRuntime(movie.runtime) : ''].filter(Boolean).join(' - ')}</p>
         <div className="movie-card__actions">
           <Link to={`/movie/${movie._id}`} className="primary-button primary-button--small" onClick={()=>window.scrollTo({
             top: 0,

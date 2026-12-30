@@ -1,20 +1,19 @@
 // ---------------------------------------------------------------------------
-// API utility – centralised fetch wrapper
+// API utility — single source of truth for base URL & fetch wrappers
 // ---------------------------------------------------------------------------
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api'
+const normalizeApiBase = () => {
+  const raw = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BASE_URL || 'http://localhost:3000')
+    .trim()
+    .replace(/\/+$/, '')
+  return raw.endsWith('/api') ? raw : `${raw}/api`
+}
 
-/**
- * Thin wrapper around the native Fetch API.
- *
- * - Prepends the base URL automatically.
- * - Parses JSON responses.
- * - Throws a descriptive error when the request fails so callers can
- *   distinguish network / server errors from empty responses.
- */
+export const API_BASE_URL = normalizeApiBase()
+export const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '')
+
 export async function apiFetch(endpoint, options = {}) {
-  const url = `${BASE_URL}${endpoint}`
-
+  const url = `${API_BASE_URL}${endpoint}`
   const { headers, ...restOptions } = options
 
   const res = await fetch(url, {
@@ -27,180 +26,89 @@ export async function apiFetch(endpoint, options = {}) {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.message ?? `Request failed (${res.status})`)
+    const error = new Error(body.message || body.err || `Request failed (${res.status})`)
+    error.status = res.status
+    error.data = body
+    throw error
   }
 
   return res.json()
 }
 
-// ---------------------------------------------------------------------------
-// Convenience helpers
-// ---------------------------------------------------------------------------
-
 export const api = {
-  get: (endpoint, options) =>
-    apiFetch(endpoint, { method: 'GET', ...options }),
-
+  get: (endpoint, options) => apiFetch(endpoint, { method: 'GET', ...options }),
   post: (endpoint, data, options) =>
-    apiFetch(endpoint, {
-      method: 'POST',
-      body: JSON.stringify(data),
-      ...options,
-    }),
-
+    apiFetch(endpoint, { method: 'POST', body: JSON.stringify(data), ...options }),
   put: (endpoint, data, options) =>
-    apiFetch(endpoint, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-      ...options,
-    }),
-
+    apiFetch(endpoint, { method: 'PUT', body: JSON.stringify(data), ...options }),
   patch: (endpoint, data, options) =>
-    apiFetch(endpoint, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-      ...options,
-    }),
-
-  delete: (endpoint, options) =>
-    apiFetch(endpoint, { method: 'DELETE', ...options }),
+    apiFetch(endpoint, { method: 'PATCH', body: JSON.stringify(data), ...options }),
+  delete: (endpoint, options) => apiFetch(endpoint, { method: 'DELETE', ...options }),
 }
 
-// ---------------------------------------------------------------------------
-// Admin-specific endpoints  (all require Clerk auth token header)
-// ---------------------------------------------------------------------------
+const authHeaders = (token) => (token ? { Authorization: `Bearer ${token}` } : {})
 
+// ---------------------------------------------------------------------------
+// Admin endpoints (require Clerk admin token)
+// ---------------------------------------------------------------------------
 export const adminApi = {
-  /**
-   * GET /api/admin/dashboard
-   * Response: { success, dashboardData: { totalBookings, totalRevenue, totalUser, activeShows[] } }
-   */
-  getDashboard: (token) =>
-    api.get('/admin/dashboard', { headers: { Authorization: `Bearer ${token}` } }),
-
-  /**
-   * GET /api/admin/all-shows
-   */
-  getShows: (token) =>
-    api.get('/admin/all-shows', { headers: { Authorization: `Bearer ${token}` } }),
-
-  /**
-   * GET /api/admin/all-bookings
-   */
-  getBookings: (token) =>
-    api.get('/admin/all-bookings', { headers: { Authorization: `Bearer ${token}` } }),
-
-  /**
-   * GET /api/shows/nowplaying — fetches now-playing movies from TMDB
-   */
-  getNowPlayingMovies: (token) =>
-    api.get('/shows/nowplaying', { headers: { Authorization: `Bearer ${token}` } }),
-
+  isAdmin: (token) => api.get('/admin/is-admin', { headers: authHeaders(token) }),
+  getDashboard: (token) => api.get('/admin/dashboard', { headers: authHeaders(token) }),
+  getShows: (token) => api.get('/admin/all-shows', { headers: authHeaders(token) }),
+  getBookings: (token, status = 'all') =>
+    api.get(`/admin/all-bookings?status=${encodeURIComponent(status)}`, {
+      headers: authHeaders(token),
+    }),
+  getNowPlayingMovies: (token) => api.get('/shows/nowplaying', { headers: authHeaders(token) }),
   /**
    * POST /api/shows/add
-   * Body: { movieId, showsInput: [{ date, time: [] }], showPrice }
+   * Body: { movieId: string, showsInput: string[] (UTC ISO timestamps), showPrice: number }
    */
-  createShow: (data, token) =>
-    api.post('/shows/add', data, { headers: { Authorization: `Bearer ${token}` } }),
+  createShow: (data, token) => api.post('/shows/add', data, { headers: authHeaders(token) }),
+  deleteShow: (showId, token) => api.delete(`/shows/${showId}`, { headers: authHeaders(token) }),
 }
 
 // ---------------------------------------------------------------------------
-// Public show endpoints  (no auth required)
+// Public show endpoints
 // ---------------------------------------------------------------------------
-
 export const showApi = {
-  /**
-   * GET /api/shows/all  — list of unique movies with active shows
-   * Response: { success, shows: movie[] }
-   */
   getAll: () => api.get('/shows/all'),
-
-  /**
-   * GET /api/shows/:movieId  — dates × times for a single movie
-   * Response: { success, dateTime: {}, movie }
-   */
   getSingle: (movieId) => api.get(`/shows/${movieId}`),
-
-  /**
-   * GET /api/shows/public/nowplaying  — now playing movies from TMDB (public)
-   * Response: { success, movies: movie[] }
-   */
   getPublicNowPlaying: () => api.get('/shows/public/nowplaying'),
-
-  /**
-   * GET /api/shows/public/trailers  — YouTube trailers for now playing movies (public)
-   * Response: { success, trailers: [{ image, videoUrl, title }] }
-   */
+  getPublicUpcoming: () => api.get('/shows/public/upcoming'),
   getPublicTrailers: () => api.get('/shows/public/trailers'),
+  getTrailerByMovie: (movieId) => api.get(`/shows/public/trailers/${movieId}`),
 }
 
 // ---------------------------------------------------------------------------
 // Booking endpoints
 // ---------------------------------------------------------------------------
-
 export const bookingApi = {
-  /**
-   * GET /api/booking/seats/:showId
-   * Response: { success, occupiedSeats: string[] }
-   */
   getOccupiedSeats: (showId) => api.get(`/booking/seats/${showId}`),
-
-  /**
-   * POST /api/booking/create
-   * Body: { showId, selectedSeats: string[] }
-   * Auth header with Clerk token required.
-   */
-  create: (data, token) =>
-    api.post('/booking/create', data, {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  /**
-   * POST /api/booking/pay/:bookingId
-   * Body: none
-   */
-  pay: (bookingId, token) =>
-    api.post(`/booking/pay/${bookingId}`, {}, {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  /**
-   * GET /api/booking/verify/:sessionId
-   * Response: { success }
-   */
+  create: (data, token) => api.post('/booking/create', data, { headers: authHeaders(token) }),
+  pay: (bookingId, token) => api.post(`/booking/pay/${bookingId}`, {}, { headers: authHeaders(token) }),
   verifySession: (sessionId, token) =>
-    api.get(`/booking/verify/${sessionId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
+    api.get(`/booking/verify/${encodeURIComponent(sessionId)}`, { headers: authHeaders(token) }),
+  cancel: (bookingId, token) =>
+    api.post(`/booking/cancel/${bookingId}`, {}, { headers: authHeaders(token) }),
 }
 
 // ---------------------------------------------------------------------------
-// User endpoints  (require Clerk auth token)
+// User endpoints
 // ---------------------------------------------------------------------------
-
 export const userApi = {
-  /**
-   * GET /api/user/bookings
-   * Response: { success, bookings }
-   */
-  getBookings: (token) =>
-    api.get('/user/bookings', { headers: { Authorization: `Bearer ${token}` } }),
-
-  /**
-   * POST /api/user/update-favourite
-   * Body: { movieId }
-   */
+  getBookings: (token) => api.get('/user/bookings', { headers: authHeaders(token) }),
   toggleFavourite: (movieId, token) =>
-    api.post('/user/update-favourite', { movieId }, {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
+    api.post('/user/update-favourite', { movieId }, { headers: authHeaders(token) }),
+  getFavourites: (token) => api.get('/user/favourites', { headers: authHeaders(token) }),
+}
 
-  /**
-   * GET /api/user/favourites
-   * Response: { success, movies }
-   */
-  getFavourites: (token) =>
-    api.get('/user/favourites', { headers: { Authorization: `Bearer ${token}` } }),
+// ---------------------------------------------------------------------------
+// Theatre endpoints
+// ---------------------------------------------------------------------------
+export const theatreApi = {
+  getNearby: (lat, lng) =>
+    api.get(`/theatres/nearby?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`),
 }
 
 export default api

@@ -5,10 +5,11 @@ import {
   CirclePlay,
   Heart,
   Star,
+  X,
 } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { showApi, userApi } from '../lib/api'
 import { useAppContext } from '../context/Appcontext'
@@ -20,21 +21,27 @@ const formatRuntime = (runtime) => {
   return `${hours}h ${minutes}m`
 }
 
+// Parse YYYY-MM-DD as local calendar date (avoids UTC midnight shifting day backwards)
+const parseDateKeyLocal = (dateKey) => {
+  const [y, m, d] = dateKey.split('-').map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
+}
+
 const MovieCard = ({ movie }) => {
-  const releaseYear = new Date(movie.release_date).getFullYear()
+  const releaseYear = movie.release_date ? new Date(movie.release_date).getFullYear() : ''
   const genres = Array.isArray(movie.genres)
     ? movie.genres.slice(0, 2).map((genre) => genre.name).join(', ')
     : ''
-  const rating = movie.vote_average?.toFixed(1) || 'N/A'
+  const rating = Number(movie.vote_average) ? Number(movie.vote_average).toFixed(1) : 'N/A'
 
   return (
     <article className="movie-card hover:-translate-y-1 transition duration-300">
-      <img src={imageUrl(movie.backdrop_path)} alt={movie.title} className="movie-card__image" />
+      <img src={imageUrl(movie.backdrop_path || movie.poster_path) || ''} alt={movie.title} className="movie-card__image" />
       <div className="movie-card__body">
         <h3>{movie.title}</h3>
-        <p>{releaseYear} - {genres} - {movie.runtime ? formatRuntime(movie.runtime) : ''}</p>
+        <p>{[releaseYear, genres, movie.runtime ? formatRuntime(movie.runtime) : ''].filter(Boolean).join(' - ')}</p>
         <div className="movie-card__actions">
-          <Link to={`/movie/${movie._id}`} className="primary-button primary-button--small" onClick={() => { window.scrollTo(0, 0) }}>
+          <Link to={`/movie/${movie._id}`} className="primary-button primary-button--small" onClick={() => window.scrollTo(0, 0)}>
             Buy Ticket
           </Link>
           <span className="movie-card__rating">
@@ -50,15 +57,20 @@ const MovieCard = ({ movie }) => {
 const MovieDetails = () => {
   const [show, setShow] = useState(null)
   const [selectedDate, setSelectedDate] = useState(null)
-  const [isFavorite, setIsFavorite] = useState(false)
+  const [favOverride, setFavOverride] = useState(null)
+  const [favPending, setFavPending] = useState(false)
   const [recommendations, setRecommendations] = useState([])
+  const [trailerUrl, setTrailerUrl] = useState(null)
+  const [trailerLoading, setTrailerLoading] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const { id } = useParams()
-  const Navigate = useNavigate()
-  const { getToken, favouriteMovies, fetchFavouriteMovies } = useAppContext()
+  const dateScrollRef = useRef(null)
 
-  // Fetch show details from backend
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { openSignIn } = useClerk()
+  const { user, getToken, favouriteMovies, fetchFavouriteMovies } = useAppContext()
+
   useEffect(() => {
     let cancelled = false
     const getShow = async () => {
@@ -68,9 +80,6 @@ const MovieDetails = () => {
         const data = await showApi.getSingle(id)
         if (!cancelled) {
           if (data.success && data.movie) {
-            // Check if movie is in favourites
-            const isFav = favouriteMovies.some((m) => m._id === id || m._id === data.movie._id)
-            setIsFavorite(isFav)
             setShow(data)
           } else {
             setError('Movie not found or no active shows.')
@@ -79,83 +88,105 @@ const MovieDetails = () => {
       } catch (err) {
         if (!cancelled) {
           console.warn('[MovieDetails] Backend unreachable.', err.message)
-          setError('Could not load movie details. Please try again later.')
+          setError(err.message || 'Could not load movie details. Please try again later.')
         }
       } finally {
         if (!cancelled) setLoading(false)
       }
     }
     getShow()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
-  // Fetch recommendations from public now playing API
+  const isFavorite =
+    favOverride !== null
+      ? favOverride
+      : favouriteMovies.some((m) => String(m._id) === String(id))
+
   useEffect(() => {
     let cancelled = false
     const fetchRecs = async () => {
       try {
         const data = await showApi.getPublicNowPlaying()
         if (!cancelled && data.success) {
-          const recs = data.movies
-            .filter((m) => m._id !== id)
-            .slice(0, 4)
-          setRecommendations(recs)
+          setRecommendations((data.movies || []).filter((m) => String(m._id) !== String(id)).slice(0, 4))
         }
       } catch (err) {
         console.warn('[MovieDetails] Could not fetch recommendations.', err.message)
       }
     }
     fetchRecs()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
-  const handleTrailer = () => {
-    // Use the movie ID to search for a trailer — open TMDB page as fallback
-    window.open(`https://www.themoviedb.org/movie/${show?.movie?.id || id}`, '_blank')
+  const dateKeys = show?.dateTime ? Object.keys(show.dateTime) : []
+  const activeDate = selectedDate && dateKeys.includes(selectedDate) ? selectedDate : dateKeys[0] || null
+
+  const handleTrailer = async () => {
+    setTrailerLoading(true)
+    try {
+      const data = await showApi.getTrailerByMovie(id)
+      if (data.success && data.trailer?.embedUrl) {
+        setTrailerUrl(data.trailer.embedUrl)
+        return
+      }
+      throw new Error('No trailer available')
+    } catch {
+      toast('Opening movie page for trailer info.')
+      window.open(`https://www.themoviedb.org/movie/${show?.movie?._id || id}`, '_blank', 'noreferrer')
+    } finally {
+      setTrailerLoading(false)
+    }
   }
 
   const handleFavorite = async () => {
+    if (!user) {
+      toast.error('Please log in to save favourites.')
+      openSignIn()
+      return
+    }
+    if (favPending) return
+
+    setFavPending(true)
     try {
       const token = await getToken()
-      await userApi.toggleFavourite(id, token)
-      setIsFavorite((prev) => !prev)
-      if (!isFavorite) {
-        toast.success('Added to favorites')
-      } else {
-        toast('Removed from favorites')
+      const res = await userApi.toggleFavourite(id, token)
+      if (!res.success) {
+        throw new Error(res.message || 'Could not update favourite.')
       }
-      fetchFavouriteMovies()
+      setFavOverride(Boolean(res.isFavourite))
+      toast.success(res.isFavourite ? 'Added to favourites' : 'Removed from favourites')
+      await fetchFavouriteMovies()
+      setFavOverride(null)
     } catch (err) {
-      console.warn('[MovieDetails] Favourite toggle failed.', err.message)
-      setIsFavorite((prev) => !prev)
-      if (!isFavorite) {
-        toast.success('Added to favorites')
-      } else {
-        toast('Removed from favorites')
-      }
+      console.error('[MovieDetails] Favourite toggle failed:', err.message)
+      toast.error(err.message || 'Could not update favourites. Please try again.')
+    } finally {
+      setFavPending(false)
+    }
+  }
+
+  const scrollDates = (direction) => {
+    if (dateScrollRef.current) {
+      dateScrollRef.current.scrollBy({ left: direction * 220, behavior: 'smooth' })
     }
   }
 
   const handleBookNow = () => {
-    if (!selectedDate) {
-      toast.error('Please select a date')
+    if (!activeDate) {
+      toast.error('No show dates available for this movie.')
       return
     }
-    toast.success('Date selected!')
-    Navigate(`/movies/${id}/${selectedDate}`)
+    navigate(`/movies/${id}/${activeDate}`)
     window.scrollTo(0, 80)
   }
 
-  useEffect(() => {
-    if (show?.dateTime) {
-      const firstDate = Object.keys(show.dateTime)[0]
-      setSelectedDate(firstDate)
-    }
-  }, [show])
-
   const cast = show?.movie?.casts?.slice(0, 7)
 
-  // Loading
   if (loading) {
     return (
       <main className="movie-details-page">
@@ -166,7 +197,6 @@ const MovieDetails = () => {
     )
   }
 
-  // Error or no movie
   if (error || !show?.movie) {
     return (
       <main className="movie-details-page">
@@ -174,7 +204,9 @@ const MovieDetails = () => {
           <div className="text-center">
             <h2 className="text-2xl font-bold mb-4">Movie not found</h2>
             <p className="mb-6">{error || "The movie you're looking for doesn't have any active shows."}</p>
-            <Link to="/movies" className="primary-button">Browse Movies</Link>
+            <Link to="/movies" className="primary-button">
+              Browse Movies
+            </Link>
           </div>
         </div>
       </main>
@@ -185,7 +217,7 @@ const MovieDetails = () => {
     <main className="movie-details-page">
       <section className="movie-details-hero">
         <img
-          src={imageUrl(show.movie.poster_path)}
+          src={imageUrl(show.movie.poster_path || show.movie.backdrop_path) || ''}
           alt={show.movie.title}
           className="movie-details-hero__poster"
         />
@@ -194,7 +226,7 @@ const MovieDetails = () => {
           <h1>{show.movie.title}</h1>
           <p className="movie-details-hero__rating">
             <Star size={16} fill="currentColor" />
-            {show.movie.vote_average?.toFixed(1)}
+            {Number(show.movie.vote_average || 0).toFixed(1)}
           </p>
           <p className="movie-details-hero__overview">{show.movie.overview}</p>
           <p className="movie-details-hero__meta">
@@ -203,9 +235,9 @@ const MovieDetails = () => {
             {show.movie.release_date?.split('-')[0]}
           </p>
           <div className="movie-details-hero__actions">
-            <button type="button" className="secondary-button" onClick={handleTrailer}>
+            <button type="button" className="secondary-button" onClick={handleTrailer} disabled={trailerLoading}>
               <CirclePlay size={16} />
-              Watch Trailer
+              {trailerLoading ? 'Loading...' : 'Watch Trailer'}
             </button>
             <a href="#choose-date" className="primary-button primary-button--detail">
               Buy Tickets
@@ -213,8 +245,9 @@ const MovieDetails = () => {
             <button
               className="favorite-button"
               type="button"
-              aria-label="Add to favorites"
+              aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
               onClick={handleFavorite}
+              disabled={favPending}
             >
               <Heart size={22} fill={isFavorite ? 'currentColor' : 'none'} />
             </button>
@@ -224,11 +257,11 @@ const MovieDetails = () => {
 
       {cast && cast.length > 0 && (
         <section className="details-section favorite-cast-section">
-          <h2>Your Favorite Cast</h2>
+          <h2>Cast</h2>
           <div className="cast-row">
             {cast.map((person, index) => (
-              <article className="cast-card" key={index}>
-                <img src={imageUrl(person.profile_path)} alt={person.name} />
+              <article className="cast-card" key={person.id || index}>
+                <img src={imageUrl(person.profile_path) || ''} alt={person.name} />
                 <h3>{person.name}</h3>
               </article>
             ))}
@@ -240,37 +273,43 @@ const MovieDetails = () => {
         <div className="date-booking-panel__dates">
           <h2>Choose Date</h2>
           <div className="date-picker">
-            <button type="button" className="date-picker__arrow" aria-label="Previous dates">
+            <button type="button" className="date-picker__arrow" aria-label="Previous dates" onClick={() => scrollDates(-1)}>
               <ChevronLeft size={28} />
             </button>
-            {show.dateTime ? Object.keys(show.dateTime).map((dateKey) => {
-              const date = new Date(dateKey)
-              const dayName = date.toLocaleDateString('en-US', { weekday: 'short' })
-              const dayNumber = date.getDate()
-              const isActive = dateKey === selectedDate
-              return (
-                <button
-                  key={dateKey}
-                  type="button"
-                  className={`date-button${isActive ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setSelectedDate(dateKey)
-                    toast.success(`Selected ${dayName}`)
-                  }}
-                >
-                  <span>{dayName}</span>
-                  <strong>{dayNumber}</strong>
-                </button>
-              )
-            }) : (
-              <p>No showtimes available</p>
-            )}
-            <button type="button" className="date-picker__arrow" aria-label="Next dates">
+            <div ref={dateScrollRef} className="flex gap-3 overflow-x-auto no-scrollbar">
+              {dateKeys.length > 0 ? (
+                dateKeys.map((dateKey) => {
+                  const date = parseDateKeyLocal(dateKey)
+                  const dayName = date.toLocaleDateString('en-US', { weekday: 'short' })
+                  const dayNumber = date.getDate()
+                  const isActive = dateKey === activeDate
+                  return (
+                    <button
+                      key={dateKey}
+                      type="button"
+                      className={`date-button${isActive ? ' is-active' : ''}`}
+                      onClick={() => setSelectedDate(dateKey)}
+                    >
+                      <span>{dayName}</span>
+                      <strong>{dayNumber}</strong>
+                    </button>
+                  )
+                })
+              ) : (
+                <p className="text-zinc-400 px-4 self-center">No upcoming showtimes scheduled yet.</p>
+              )}
+            </div>
+            <button type="button" className="date-picker__arrow" aria-label="Next dates" onClick={() => scrollDates(1)}>
               <ChevronRight size={28} />
             </button>
           </div>
         </div>
-        <button type="button" className="primary-button primary-button--book" onClick={handleBookNow}>
+        <button
+          type="button"
+          className="primary-button primary-button--book"
+          onClick={handleBookNow}
+          disabled={!activeDate}
+        >
           Book Now
         </button>
       </section>
@@ -289,12 +328,37 @@ const MovieDetails = () => {
               <MovieCard key={movie._id} movie={movie} />
             ))}
           </div>
-          <div className="show-more-wrap details-show-more">
-            <Link to="/movies" onClick={() => window.scrollTo(0, 0)} className="primary-button primary-button--wide">
-              Show more
-            </Link>
-          </div>
         </section>
+      )}
+
+      {trailerUrl && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setTrailerUrl(null)}
+        >
+          <div
+            className="relative w-full max-w-4xl aspect-video rounded-2xl overflow-hidden bg-black shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="Close trailer"
+              onClick={() => setTrailerUrl(null)}
+              className="absolute top-3 right-3 z-10 p-2 rounded-full bg-black/70 text-white hover:bg-black"
+            >
+              <X size={20} />
+            </button>
+            <iframe
+              width="100%"
+              height="100%"
+              src={`${trailerUrl}?autoplay=1`}
+              title={`${show.movie.title} trailer`}
+              frameBorder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        </div>
       )}
     </main>
   )
