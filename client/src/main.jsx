@@ -7,7 +7,7 @@ import { Toaster } from 'react-hot-toast'
 import { AppProvider, HAS_CLERK } from './context/Appcontext.jsx'
 
 const tree = (
-  <BrowserRouter>
+  <BrowserRouter basename={import.meta.env.BASE_URL}>
     <AppProvider>
       <App />
     </AppProvider>

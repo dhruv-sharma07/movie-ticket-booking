@@ -1,6 +1,8 @@
 # 🎬 QuickShow — Movie Ticket Booking System
 
-A full-stack **MERN + third-party services** movie ticket booking web application built with React 19, Express 5, MongoDB, Clerk authentication, Stripe Checkout, TMDB API, Geoapify Places API, Inngest background workflows, and Brevo SMTP via Nodemailer.
+> **Live 4K 3D Preview (GitHub Pages):** https://dhruv-sharma07.github.io/movie-ticket-booking/
+
+A full-stack **MERN + third-party services** movie ticket booking web application built with React 19, Three.js, Express 5, MongoDB, Clerk authentication, Stripe Checkout, TMDB API, Geoapify Places API, Inngest background workflows, and Brevo SMTP via Nodemailer.
 
 ---
 
