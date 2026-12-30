@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Star, Users, Wallet, Film } from 'lucide-react'
+import { ArrowRight, Film, Star, Users, Wallet } from 'lucide-react'
 import AdminShell from '../components/AdminShell'
 import { dateFormat } from '../lib/dateFormat'
 import { adminApi } from '../lib/api'
@@ -22,31 +22,16 @@ const AdminDashboard = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const dashboardCards = [
-    { title: 'Total Bookings', value: dashboardData.totalBookings, icon: <Users size={18} /> },
-    { title: 'Total Revenue', value: `${currency}${Number(dashboardData.totalRevenue || 0).toFixed(2)}`, icon: <Wallet size={18} /> },
-    {
-      title: 'Active Movies',
-      value: dashboardData.activeMoviesCount ?? dashboardData.activeShows.length,
-      icon: <Film size={18} />,
-    },
-    { title: 'Total Users', value: dashboardData.totalUser, icon: <Star size={18} /> },
-  ]
-
   const fetchDashboard = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       const token = await getToken()
       const res = await adminApi.getDashboard(token)
-      if (res.success) {
-        setDashboardData(res.dashboardData)
-      } else {
-        setError(res.message || 'Failed to load dashboard data.')
-      }
+      if (res.success) setDashboardData(res.dashboardData)
+      else setError(res.message || 'Failed to load dashboard data.')
     } catch (err) {
-      console.warn('[AdminDashboard] Backend unreachable.', err.message)
-      setError(err.message || 'Could not connect to server. Please ensure the backend is running.')
+      setError(err.message || 'Could not connect to server.')
     } finally {
       setLoading(false)
     }
@@ -67,8 +52,7 @@ const AdminDashboard = () => {
         }
       } catch (err) {
         if (!active) return
-        console.warn('[AdminDashboard] Backend unreachable.', err.message)
-        setError(err.message || 'Could not connect to server. Please ensure the backend is running.')
+        setError(err.message || 'Could not connect to server.')
       } finally {
         if (active) setLoading(false)
       }
@@ -78,104 +62,98 @@ const AdminDashboard = () => {
     }
   }, [getToken, refreshKey])
 
-  if (loading) {
-    return (
-      <AdminShell title="Dashboard">
-        <Loading text="📊 Loading Dashboard..." subtitle="Fetching the latest stats and active shows." />
-      </AdminShell>
-    )
-  }
+  const cards = [
+    { label: 'Paid bookings', value: dashboardData.totalBookings, icon: Users },
+    {
+      label: 'Verified revenue',
+      value: `${currency}${Number(dashboardData.totalRevenue || 0).toFixed(2)}`,
+      icon: Wallet,
+    },
+    {
+      label: 'Active movies',
+      value: dashboardData.activeMoviesCount ?? dashboardData.activeShows.length,
+      icon: Film,
+    },
+    { label: 'Registered users', value: dashboardData.totalUser, icon: Star },
+  ]
 
-  if (error) {
-    return (
-      <AdminShell title="Dashboard">
+  return (
+    <AdminShell title="Overview" subtitle="Confirmed bookings, verified revenue, and live upcoming showtimes.">
+      {loading ? (
+        <Loading text="Loading overview..." subtitle="Fetching live stats." />
+      ) : error ? (
         <div className="admin-empty-state">
           <p>{error}</p>
-          <button className="primary-button primary-button--small" type="button" onClick={fetchDashboard}>
+          <button className="btn-light" type="button" onClick={fetchDashboard}>
             Retry
           </button>
         </div>
-      </AdminShell>
-    )
-  }
-
-  return (
-    <AdminShell title="Dashboard">
-      <div className="dashboard-top-cards">
-        {dashboardCards.map((card, idx) => (
-          <article key={idx} className="dashboard-card">
-            <span className="dashboard-card__icon">{card.icon}</span>
-            <p>{card.title}</p>
-            <strong>{card.value}</strong>
-          </article>
-        ))}
-      </div>
-
-      {dashboardData.activeShows.length > 0 && (
-        <section className="admin-section">
-          <div className="section-header admin-section-header">
-            <div>
-              <h2 className="flex items-center gap-4 text-4xl md:text-5xl font-black tracking-tight">
-                <span className="text-red-500 text-5xl">🎬</span>
-                <span className="bg-gradient-to-r from-pink-500 via-red-500 to-orange-400 bg-clip-text text-transparent">
-                  Active Shows ({dashboardData.activeShowsCount ?? dashboardData.activeShows.length})
-                </span>
-              </h2>
-              <p className="mt-4 text-zinc-400 text-lg md:text-xl leading-relaxed max-w-2xl">
-                Upcoming showtimes currently live for booking.
-              </p>
-            </div>
-            <Link to="/admin/add-shows" className="primary-button primary-button--small">
-              Add Show
-              <ArrowRight size={14} />
-            </Link>
+      ) : (
+        <div className="flex flex-col gap-8">
+          <div className="admin-kpi-grid">
+            {cards.map(({ label, value, icon: Icon }) => (
+              <article key={label} className="admin-kpi-card">
+                <div className="flex items-center justify-between text-[#b6aaa0] text-xs">
+                  <span>{label}</span>
+                  <Icon size={15} className="text-[#ff9460]" />
+                </div>
+                <strong className="text-3xl font-bold tracking-tight tabular-nums text-white">{value}</strong>
+              </article>
+            ))}
           </div>
 
-          <div className="relative rounded-[32px] border border-white/10 bg-white/[0.03] backdrop-blur-xl p-6 overflow-hidden">
-            <div className="absolute top-0 left-1/3 w-[300px] h-[300px] bg-pink-500/10 blur-[120px] rounded-full pointer-events-none" />
+          <section className="admin-panel">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+              <div>
+                <h2 className="text-xl font-semibold">
+                  Active shows ({dashboardData.activeShowsCount ?? dashboardData.activeShows.length})
+                </h2>
+                <p className="text-xs text-[#b6aaa0] mt-1">Upcoming screenings currently open for booking.</p>
+              </div>
+              <Link to="/admin/add-shows" className="btn-primary !min-h-[38px] !px-4 !text-xs">
+                Add show
+                <ArrowRight size={14} />
+              </Link>
+            </div>
 
-            <div className="max-h-[700px] overflow-y-auto pr-2 custom-scrollbar">
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
+            {dashboardData.activeShows.length === 0 ? (
+              <p className="text-sm text-[#b6aaa0] py-8 text-center">No active shows scheduled yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {dashboardData.activeShows
                   .filter((show) => show.movie)
                   .map((show) => (
-                    <article
-                      key={show._id}
-                      className="group overflow-hidden rounded-3xl bg-[#0B1020] border border-white/10 hover:border-pink-500/30 hover:-translate-y-2 transition-all duration-500 shadow-lg hover:shadow-[0_0_40px_rgba(236,72,153,0.15)] flex flex-col"
-                    >
-                      <div className="overflow-hidden">
+                    <article key={show._id} className="film-card film-card--dark">
+                      <div className="aspect-[16/10] w-full overflow-hidden bg-[#1e1510]">
                         <img
-                          src={imageUrl(show.movie.backdrop_path || show.movie.poster_path) || ''}
+                          src={imageUrl(show.movie.backdrop_path || show.movie.poster_path, 'w780') || ''}
                           alt={show.movie.title}
-                          className="w-full h-[220px] object-cover group-hover:scale-110 transition duration-700"
+                          loading="lazy"
+                          className="w-full h-full object-cover"
                         />
                       </div>
-
-                      <div className="p-5 flex flex-col justify-center gap-3 min-h-[100px]">
+                      <div className="p-4 flex flex-col gap-2">
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-xl font-bold text-white line-clamp-2 leading-tight">
-                            {show.movie.title}
-                          </p>
-                          <strong className="text-pink-400 text-xl font-black whitespace-nowrap">
+                          <p className="font-semibold text-white line-clamp-1">{show.movie.title}</p>
+                          <strong className="text-sm font-bold text-[#ff9460] tabular-nums shrink-0">
                             {currency}
                             {show.showPrice}
                           </strong>
                         </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-zinc-400 text-sm">
-                          <span className="flex items-center gap-2">
-                            <Star size={16} className="text-yellow-400" fill="currentColor" />
+                        <div className="flex items-center justify-between text-xs text-[#b6aaa0]">
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Star size={12} fill="#e85a1c" className="text-[#e85a1c]" />
                             {Number(show.movie.vote_average || 0).toFixed(1)}
                           </span>
-                          <span className="truncate ml-3">{dateFormat(show.showDateTime)}</span>
+                          <span className="truncate ml-2">{dateFormat(show.showDateTime)}</span>
                         </div>
                       </div>
                     </article>
                   ))}
               </div>
-            </div>
-          </div>
-        </section>
+            )}
+          </section>
+        </div>
       )}
     </AdminShell>
   )

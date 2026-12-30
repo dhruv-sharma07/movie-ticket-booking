@@ -1,14 +1,13 @@
 import { Link, NavLink } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, CalendarPlus, Film, LayoutDashboard, Ticket } from 'lucide-react'
 import { assets } from '../assets/assets'
 import { useAppContext } from '../context/Appcontext'
-import BackgroundGlow from './BackgroundGlow'
 
 const adminNavItems = [
-  { label: 'Dashboard', to: '/admin/dashboard' },
-  { label: 'Add Shows', to: '/admin/add-shows' },
-  { label: 'List Shows', to: '/admin/list-shows' },
-  { label: 'List Bookings', to: '/admin/list-bookings' },
+  { label: 'Overview', to: '/admin/dashboard', icon: LayoutDashboard },
+  { label: 'Add Shows', to: '/admin/add-shows', icon: CalendarPlus },
+  { label: 'Shows', to: '/admin/list-shows', icon: Film },
+  { label: 'Bookings', to: '/admin/list-bookings', icon: Ticket },
 ]
 
 const AdminShell = ({ title, subtitle, children }) => {
@@ -22,13 +21,11 @@ const AdminShell = ({ title, subtitle, children }) => {
 
   return (
     <div className="admin-shell">
-      <BackgroundGlow />
-
       <aside className="admin-sidebar">
-        <div className="admin-sidebar__brand">
-          <Link to="/" className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-white transition">
+        <div className="flex items-center justify-between">
+          <Link to="/" className="inline-flex items-center gap-2 text-sm text-[#b6aaa0] hover:text-white transition">
             <ArrowLeft size={16} />
-            Back to Site
+            Back to site
           </Link>
         </div>
 
@@ -36,45 +33,35 @@ const AdminShell = ({ title, subtitle, children }) => {
           <img
             src={avatarUrl}
             alt={displayName}
-            className="relative w-20 h-20 rounded-full border-2 border-pink-500 object-cover"
+            className="w-11 h-11 rounded-full object-cover border border-white/15"
           />
-          <div>
-            <strong className="block text-2xl font-bold text-white">{displayName}</strong>
-            <p className="font-bold">Administrator</p>
+          <div className="min-w-0">
+            <strong className="block text-sm font-semibold text-white truncate">{displayName}</strong>
+            <p className="text-xs text-[#b6aaa0]">Admin workspace</p>
           </div>
         </div>
 
-        <nav className="admin-sidebar__nav">
-          {adminNavItems.map((item) => (
+        <nav className="admin-sidebar__nav" aria-label="Admin navigation">
+          {adminNavItems.map(({ label, to, icon: Icon }) => (
             <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                `admin-sidebar__link${isActive ? ' is-active' : ''}`
-              }
+              key={to}
+              to={to}
+              className={({ isActive }) => `admin-sidebar__link${isActive ? ' is-active' : ''}`}
             >
-              {item.label}
+              <Icon size={16} />
+              {label}
             </NavLink>
           ))}
         </nav>
       </aside>
 
-      <div className="admin-main">
-        <header className="admin-header">
-          <div className="mb-10 flex flex-col gap-5">
-            <p className="text-sm uppercase tracking-[0.4em] text-pink-500 font-bold mb-3">
-              ADMIN DASHBOARD
-            </p>
-
-            <h1 className="text-5xl md:text-6xl font-black bg-gradient-to-r from-white via-pink-200 to-pink-500 bg-clip-text text-transparent tracking-tight">
-              {title}
-            </h1>
-          </div>
-          {subtitle && <p className="admin-header__subtitle">{subtitle}</p>}
+      <main className="admin-main">
+        <header className="mb-8 flex flex-col gap-2 border-b border-white/10 pb-6">
+          <h1 className="ts-h2 text-3xl md:text-4xl text-white">{title}</h1>
+          {subtitle && <p className="text-sm text-[#b6aaa0]">{subtitle}</p>}
         </header>
-
-        <section className="admin-body">{children}</section>
-      </div>
+        {children}
+      </main>
     </div>
   )
 }

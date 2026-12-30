@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Star, Check, X, Plus, Loader2 } from 'lucide-react'
+import { Check, Loader2, Plus, Star, X } from 'lucide-react'
 import AdminShell from '../components/AdminShell'
 import { kConverter } from '../lib/kConverter'
 import { adminApi } from '../lib/api'
@@ -32,13 +32,9 @@ const AddShows = () => {
     try {
       const token = await getToken()
       const res = await adminApi.getNowPlayingMovies(token)
-      if (res.success) {
-        setNowPlayingMovies(res.movies || [])
-      } else {
-        setLoadError(res.message || 'Failed to load movies.')
-      }
+      if (res.success) setNowPlayingMovies(res.movies || [])
+      else setLoadError(res.message || 'Failed to load movies.')
     } catch (err) {
-      console.error('[AddShows] Failed to load movies:', err.message)
       setLoadError(err.message || 'Could not load movies from server.')
       setNowPlayingMovies([])
     } finally {
@@ -61,7 +57,6 @@ const AddShows = () => {
         }
       } catch (err) {
         if (!active) return
-        console.error('[AddShows] Failed to load movies:', err.message)
         setLoadError(err.message || 'Could not load movies from server.')
         setNowPlayingMovies([])
       } finally {
@@ -72,10 +67,6 @@ const AddShows = () => {
       active = false
     }
   }, [getToken])
-
-  const handleSelectMovie = (movie) => {
-    setSelectedMovie((prev) => (prev?._id === movie._id ? null : movie))
-  }
 
   const handleAddTime = () => {
     if (!dateTime) return
@@ -90,52 +81,38 @@ const AddShows = () => {
     setDateTime('')
   }
 
-  const removeTime = (timeToRemove) => {
-    setDateTimeSelection((prev) => prev.filter((t) => t !== timeToRemove))
-  }
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      handleAddTime()
-    }
-  }
-
   const handleSubmit = async () => {
     if (!selectedMovie) {
-      setSubmitMessage({ type: 'error', text: 'Please select a movie first.' })
+      setSubmitMessage({ type: 'error', text: 'Select a movie first.' })
       return
     }
     if (!showPrice || Number(showPrice) <= 0) {
-      setSubmitMessage({ type: 'error', text: 'Please enter a valid positive show price.' })
+      setSubmitMessage({ type: 'error', text: 'Enter a valid positive show price.' })
       return
     }
     if (dateTimeSelection.length === 0) {
-      setSubmitMessage({ type: 'error', text: 'Please add at least one future date & time.' })
+      setSubmitMessage({ type: 'error', text: 'Add at least one future date & time.' })
       return
     }
 
     setSubmitting(true)
     setSubmitMessage(null)
 
-    const showsInput = dateTimeSelection.map((iso) => new Date(iso).toISOString())
-    const payload = {
-      movieId: String(selectedMovie._id),
-      showsInput,
-      showPrice: Number(showPrice),
-    }
-
     try {
       const token = await getToken()
-      const res = await adminApi.createShow(payload, token)
-      if (!res.success) {
-        throw new Error(res.message || 'Failed to create show.')
-      }
-      const extra =
-        res.skippedDuplicates > 0 ? ` (${res.skippedDuplicates} duplicate skipped)` : ''
+      const res = await adminApi.createShow(
+        {
+          movieId: String(selectedMovie._id),
+          showsInput: dateTimeSelection.map((iso) => new Date(iso).toISOString()),
+          showPrice: Number(showPrice),
+        },
+        token
+      )
+      if (!res.success) throw new Error(res.message || 'Failed to create show.')
+      const extra = res.skippedDuplicates > 0 ? ` (${res.skippedDuplicates} duplicate skipped)` : ''
       setSubmitMessage({
         type: 'success',
-        text: `${res.createdCount ?? dateTimeSelection.length} show(s) created for "${selectedMovie.title}"${extra}!`,
+        text: `${res.createdCount ?? dateTimeSelection.length} show(s) created for "${selectedMovie.title}"${extra}.`,
       })
       setSelectedMovie(null)
       setShowPrice('')
@@ -143,13 +120,13 @@ const AddShows = () => {
       setDateTimeSelection([])
       triggerRefresh()
     } catch (err) {
-      setSubmitMessage({ type: 'error', text: err.message || 'Failed to create show. Please try again.' })
+      setSubmitMessage({ type: 'error', text: err.message || 'Failed to create show.' })
     } finally {
       setSubmitting(false)
     }
   }
 
-  const formatDateTime = (iso) =>
+  const formatDT = (iso) =>
     new Date(iso).toLocaleString([], {
       year: 'numeric',
       month: 'short',
@@ -159,152 +136,164 @@ const AddShows = () => {
     })
 
   return (
-    <AdminShell title="Add Shows" subtitle="Create new screenings for now-playing movies.">
-      <section className="admin-add-shows">
-        <p className="admin-section-label">Now Playing Movies</p>
-        {loadingMovies ? (
-          <Loading text="🎬 Loading Movies..." subtitle="Fetching currently playing movies for selection." />
-        ) : loadError ? (
-          <div className="admin-empty-state">
-            <p>{loadError}</p>
-            <button className="primary-button primary-button--small" type="button" onClick={fetchNowPlayingMovies}>
-              Retry
-            </button>
-          </div>
-        ) : (
-          <div className="max-h-[600px] overflow-y-auto pr-2 custom-scrollbar">
-            <div className="admin-movie-cards">
-              {nowPlayingMovies.length > 0 ? (
-                nowPlayingMovies.map((movie) => {
-                  const isSelected = selectedMovie?._id === movie._id
-                  const genres = Array.isArray(movie.genres) ? movie.genres : []
-                  return (
-                    <article
-                      key={movie._id}
-                      className={`admin-show-card admin-show-card--small${isSelected ? ' is-selected' : ''}`}
-                      onClick={() => handleSelectMovie(movie)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSelectMovie(movie)}
-                    >
-                      <img src={imageUrl(movie.backdrop_path || movie.poster_path) || ''} alt={movie.title} />
-                      <div>
-                        <p>{movie.title}</p>
-                        <div className="admin-movie-meta">
-                          <span>
-                            <Star size={12} /> {Number(movie.vote_average || 0).toFixed(1)}
-                          </span>
-                          <span>{kConverter(movie.vote_count ?? 0)} votes</span>
-                        </div>
-                        <span className="admin-movie-genres">
-                          {genres.slice(0, 2).map((g) => g.name).join(', ')}
+    <AdminShell title="Add shows" subtitle="Select a TMDB now-playing film, set pricing, and schedule future slots.">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-8 admin-panel">
+          <h2 className="text-sm font-semibold text-white mb-4">Now playing catalog</h2>
+          {loadingMovies ? (
+            <Loading text="Loading catalog..." subtitle="Fetching now-playing films from TMDB." />
+          ) : loadError ? (
+            <div className="admin-empty-state">
+              <p>{loadError}</p>
+              <button className="btn-light" type="button" onClick={fetchNowPlayingMovies}>
+                Retry
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-[560px] overflow-y-auto pr-2 custom-scrollbar grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {nowPlayingMovies.map((movie) => {
+                const isSelected = selectedMovie?._id === movie._id
+                return (
+                  <button
+                    key={movie._id}
+                    type="button"
+                    onClick={() => setSelectedMovie((prev) => (prev?._id === movie._id ? null : movie))}
+                    className={`relative text-left rounded-xl overflow-hidden border transition cursor-pointer ${
+                      isSelected ? 'border-[#e85a1c] ring-2 ring-[#e85a1c]' : 'border-white/10 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="aspect-[2/3] w-full bg-[#1e1510]">
+                      <img
+                        src={imageUrl(movie.poster_path || movie.backdrop_path, 'w500') || ''}
+                        alt={movie.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="p-2.5 bg-[#110d0a]">
+                      <p className="text-xs font-semibold text-white truncate">{movie.title}</p>
+                      <div className="flex items-center justify-between text-[11px] text-[#b6aaa0] mt-1 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Star size={10} fill="#e85a1c" className="text-[#e85a1c]" />
+                          {Number(movie.vote_average || 0).toFixed(1)}
                         </span>
+                        <span>{kConverter(movie.vote_count ?? 0)}</span>
                       </div>
-                      {isSelected && (
-                        <span className="admin-movie-check">
-                          <Check size={18} />
-                        </span>
-                      )}
-                    </article>
-                  )
-                })
-              ) : (
-                <div className="admin-empty-state">
-                  <p>No movies available right now.</p>
-                  <button className="primary-button primary-button--small" type="button" onClick={fetchNowPlayingMovies}>
-                    Refresh
+                    </div>
+                    {isSelected && (
+                      <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-[#e85a1c] text-white grid place-items-center">
+                        <Check size={14} />
+                      </span>
+                    )}
                   </button>
-                </div>
-              )}
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <aside className="xl:col-span-4 admin-panel flex flex-col gap-5">
+          <div>
+            <p className="text-xs text-[#b6aaa0]">Selected movie</p>
+            <p className="text-base font-semibold text-white mt-1 truncate">
+              {selectedMovie ? selectedMovie.title : 'None selected'}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label htmlFor="show-price" className="text-xs font-medium text-[#d4c8be]">
+              Ticket price ({currency})
+            </label>
+            <input
+              id="show-price"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="e.g. 12.50"
+              value={showPrice}
+              onChange={(e) => setShowPrice(e.target.value)}
+              className="h-11 px-3.5 rounded-xl border border-white/15 bg-[#0d0a08] text-white text-sm outline-none focus:border-[#e85a1c]"
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label htmlFor="show-date-time" className="text-xs font-medium text-[#d4c8be]">
+              Show date &amp; time
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="show-date-time"
+                type="datetime-local"
+                min={getMinDateTimeLocal()}
+                value={dateTime}
+                onChange={(e) => setDateTime(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddTime())}
+                className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-white/15 bg-[#0d0a08] text-white text-sm outline-none focus:border-[#e85a1c]"
+              />
+              <button
+                type="button"
+                onClick={handleAddTime}
+                disabled={!dateTime}
+                className="btn-light !min-h-[44px] !px-3.5"
+                aria-label="Add time slot"
+              >
+                <Plus size={16} />
+              </button>
             </div>
           </div>
-        )}
 
-        <div className="admin-show-form">
-          <label htmlFor="show-price">Show Price</label>
-          <input
-            id="show-price"
-            type="number"
-            min="0.01"
-            step="0.01"
-            placeholder={`${currency} Enter show price`}
-            value={showPrice}
-            onChange={(e) => setShowPrice(e.target.value)}
-          />
-
-          <label htmlFor="show-date-time">Select Date and Time</label>
-          <div className="datetime-row">
-            <input
-              id="show-date-time"
-              type="datetime-local"
-              min={getMinDateTimeLocal()}
-              value={dateTime}
-              onChange={(e) => setDateTime(e.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-            <button className="primary-button primary-button--small" type="button" onClick={handleAddTime} disabled={!dateTime}>
-              <Plus size={14} /> Add Time
-            </button>
-          </div>
-
-          <div className="selected-times">
-            <p>
-              Selected Date-Time
-              {dateTimeSelection.length > 0 && <span className="selected-times__count"> ({dateTimeSelection.length})</span>}
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-[#d4c8be]">
+              Scheduled slots ({dateTimeSelection.length})
             </p>
             {dateTimeSelection.length > 0 ? (
-              <div className="selected-times__list">
+              <div className="flex flex-wrap gap-2">
                 {dateTimeSelection.map((time) => (
-                  <span key={time} className="selected-time-pill">
-                    {formatDateTime(time)}
-                    <button type="button" onClick={() => removeTime(time)} aria-label={`Remove ${formatDateTime(time)}`}>
-                      <X size={14} />
+                  <span
+                    key={time}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-white/8 border border-white/12 text-white"
+                  >
+                    {formatDT(time)}
+                    <button
+                      type="button"
+                      onClick={() => setDateTimeSelection((prev) => prev.filter((t) => t !== time))}
+                      aria-label={`Remove ${formatDT(time)}`}
+                      className="text-[#b6aaa0] hover:text-white cursor-pointer"
+                    >
+                      <X size={13} />
                     </button>
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="admin-form__hint">No times selected yet.</p>
+              <p className="text-xs text-[#85786f]">No slots added yet.</p>
             )}
           </div>
 
           {submitMessage && (
-            <p className={`admin-form__message admin-form__message--${submitMessage.type}`}>
+            <p
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-medium border ${
+                submitMessage.type === 'success'
+                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/30'
+                  : 'bg-red-500/12 text-red-300 border-red-500/30'
+              }`}
+            >
               {submitMessage.text}
             </p>
           )}
 
-          <button className="primary-button" type="button" onClick={handleSubmit} disabled={submitting}>
+          <button type="button" className="btn-primary w-full" onClick={handleSubmit} disabled={submitting}>
             {submitting ? (
               <>
-                <Loader2 size={16} className="spin-icon" /> Creating…
+                <Loader2 size={15} className="animate-spin" />
+                Publishing...
               </>
             ) : (
-              'Add Show'
+              'Publish shows'
             )}
           </button>
-        </div>
-      </section>
-
-      <style>{`
-        .admin-section-label { margin: 0 0 14px; color: #fff; font-size: 15px; font-weight: 800; }
-        .admin-movie-meta { display: flex; gap: 10px; align-items: center; margin: 6px 0 4px; color: rgba(255,255,255,0.72); font-size: 11px; font-weight: 600; }
-        .admin-movie-meta span { display: inline-flex; gap: 4px; align-items: center; }
-        .admin-movie-meta svg { color: var(--accent); }
-        .admin-movie-genres { color: rgba(255,255,255,0.56); font-size: 11px; font-weight: 500; }
-        .admin-show-card--small.is-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-        .admin-show-card--small { cursor: pointer; transition: border-color 160ms ease, box-shadow 160ms ease; position: relative; }
-        .admin-show-card--small:hover { border-color: rgba(255,63,108,0.5); }
-        .admin-movie-check { position: absolute; top: 8px; right: 8px; display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(255,63,108,0.4); }
-        .selected-times__count { color: var(--accent); font-weight: 700; }
-        .admin-form__message { padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; margin: 0; }
-        .admin-form__message--success { background: rgba(34,197,94,0.12); color: #22c55e; border: 1px solid rgba(34,197,94,0.24); }
-        .admin-form__message--error { background: rgba(239,68,68,0.1); color: #ef4444; border: 1px solid rgba(239,68,68,0.22); }
-        .admin-empty-state { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 64px 24px; color: rgba(255,255,255,0.64); font-size: 14px; }
-        .spin-icon { animation: spin 0.8s linear infinite; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .primary-button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-      `}</style>
+        </aside>
+      </div>
     </AdminShell>
   )
 }

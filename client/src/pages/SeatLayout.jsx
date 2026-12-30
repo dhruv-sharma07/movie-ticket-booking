@@ -1,13 +1,22 @@
-import { ArrowRight, Clock } from 'lucide-react'
+import { ArrowRight, Box, Clock, Grid2X2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { showApi, bookingApi } from '../lib/api'
+import { imageUrl } from '../lib/imageUrl'
 import { useAppContext } from '../context/Appcontext'
+import CinemaHall3D from '../components/CinemaHall3D'
+import Loading from '../components/Loading'
 
 const leftRows = ['C', 'D', 'E', 'F', 'G']
 const MAX_SEATS = 10
+const PRESETS = [
+  { id: 'center', label: 'Center' },
+  { id: 'front', label: 'Front rows' },
+  { id: 'balcony', label: 'Balcony' },
+  { id: 'pov', label: 'Screen POV' },
+]
 
 const Seat = ({ id, isSelected, isBooked, onToggle }) => (
   <button
@@ -46,7 +55,7 @@ const SeatNumbers = ({ start, end, showSpacer = true, indent }) => {
   const numbers = Array.from({ length: end - start + 1 }, (_, index) => start + index)
   const shouldShowSpacer = indent ?? showSpacer
   return (
-    <div className="seat-row seat-row--numbers">
+    <div className="seat-row">
       {shouldShowSpacer && <div className="seat-number-spacer" />}
       {numbers.map((number) => (
         <span key={number} className="seat-number">
@@ -67,6 +76,12 @@ const SeatLayout = () => {
   const [selectedSlotId, setSelectedSlotId] = useState(null)
   const [selectedSeats, setSelectedSeats] = useState([])
   const [occupiedSeats, setOccupiedSeats] = useState([])
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window === 'undefined') return '2d'
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    return reduced || window.innerWidth < 768 ? '2d' : '3d'
+  })
+  const [cameraPreset, setCameraPreset] = useState('center')
   const [submitting, setSubmitting] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -93,19 +108,24 @@ const SeatLayout = () => {
               }),
             }))
             setSlots(mapped)
-            setSelectedSlotId(null)
+            setSelectedSlotId(mapped[0]?.showId || null)
             setSelectedSeats([])
             setOccupiedSeats([])
             setError(null)
+            if (mapped[0]?.showId) {
+              bookingApi
+                .getOccupiedSeats(mapped[0].showId)
+                .then((s) => {
+                  if (!cancelled && s.success) setOccupiedSeats(s.occupiedSeats || [])
+                })
+                .catch(() => {})
+            }
           } else {
             setError('Movie not found or no active shows for this date.')
           }
         }
       } catch (err) {
-        if (!cancelled) {
-          console.warn('[SeatLayout] Backend unreachable.', err.message)
-          setError(err.message || 'Could not load show details. Please try again later.')
-        }
+        if (!cancelled) setError(err.message || 'Could not load show details.')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -136,19 +156,20 @@ const SeatLayout = () => {
     fetchOccupiedSeats(slot.showId)
   }
 
-  const toggleSeat = (seatId) => {
-    if (occupiedSeats.includes(seatId)) return
-    setSelectedSeats((prev) => {
-      if (prev.includes(seatId)) {
-        return prev.filter((s) => s !== seatId)
-      }
-      if (prev.length >= MAX_SEATS) {
-        toast.error(`You can select up to ${MAX_SEATS} seats per booking.`)
-        return prev
-      }
-      return [...prev, seatId]
-    })
-  }
+  const toggleSeat = useCallback(
+    (seatId) => {
+      if (occupiedSeats.includes(seatId)) return
+      setSelectedSeats((prev) => {
+        if (prev.includes(seatId)) return prev.filter((s) => s !== seatId)
+        if (prev.length >= MAX_SEATS) {
+          toast.error(`You can select up to ${MAX_SEATS} seats per booking.`)
+          return prev
+        }
+        return [...prev, seatId]
+      })
+    },
+    [occupiedSeats]
+  )
 
   const handleCheckout = async () => {
     if (!selectedSlot?.showId) {
@@ -171,17 +192,13 @@ const SeatLayout = () => {
       const data = await bookingApi.create({ showId: selectedSlot.showId, selectedSeats }, token)
       if (data?.success && data?.url) {
         toast.success('Seats locked for 10 min! Redirecting to payment...')
-        window.location.href = data.url
+        window.location.assign(data.url)
         return
       }
       throw new Error(data?.message || 'Could not start payment session.')
     } catch (err) {
-      console.error('[SeatLayout] Booking failed:', err)
       toast.error(err.message || 'Booking failed. Please try again.')
-      if (err.status === 409) {
-        // Refresh seat map immediately if another user grabbed the seat concurrently
-        fetchOccupiedSeats(selectedSlot.showId)
-      }
+      if (err.status === 409) fetchOccupiedSeats(selectedSlot.showId)
     } finally {
       setSubmitting(false)
     }
@@ -193,164 +210,250 @@ const SeatLayout = () => {
 
   if (loading) {
     return (
-      <main className="seat-layout-page">
-        <div className="flex justify-center items-center min-h-[60vh]">
-          <p>Loading seat layout…</p>
-        </div>
+      <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] pt-28">
+        <Loading text="Loading auditorium..." subtitle="Preparing the 3D seating chart." />
       </main>
     )
   }
 
   if (error) {
     return (
-      <main className="seat-layout-page">
-        <div className="flex justify-center items-center min-h-[60vh]">
-          <div className="text-center">
-            <h2 className="text-2xl font-bold mb-4">Show Unavailable</h2>
-            <p className="mb-6">{error}</p>
-          </div>
-        </div>
+      <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] flex flex-col items-center justify-center text-center px-6 py-28 gap-4">
+        <h1 className="ts-h2 text-3xl">Show unavailable</h1>
+        <p className="text-[#b6aaa0]">{error}</p>
+        <Link to={`/movie/${id}`} className="btn-light mt-2">
+          Back to movie
+        </Link>
       </main>
     )
   }
 
   return (
-    <main className="seat-layout-page">
-      <aside className="timing-panel">
-        <h2>Available Timings</h2>
-        <div className="timing-list">
-          {slots.length > 0 ? (
-            slots.map((slot) => (
+    <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] pt-28 pb-20 px-5 md:px-10">
+      <div className="max-w-7xl mx-auto">
+        {/* Top bar */}
+        <div className="flex flex-wrap items-end justify-between gap-6 mb-8">
+          <div>
+            <Link to={`/movie/${id}`} className="text-xs text-[#b6aaa0] hover:text-white transition">
+              ← Back to film details
+            </Link>
+            <h1 className="ts-h2 text-3xl md:text-5xl mt-2">
+              {movie ? movie.title : 'Select your seats'}
+            </h1>
+            <p className="text-sm text-[#b6aaa0] mt-1">
+              Date: {date} · Max {MAX_SEATS} seats per transaction · Held for 10 minutes
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 rounded-full border border-white/15 bg-white/5">
               <button
-                key={slot.showId}
                 type="button"
-                className={`timing-button${selectedSlot?.showId === slot.showId ? ' is-active' : ''}`}
-                onClick={() => handleSelectSlot(slot)}
+                onClick={() => setViewMode('3d')}
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  viewMode === '3d' ? 'bg-white text-[#14100d]' : 'text-[#d4c8be] hover:text-white'
+                }`}
               >
-                <Clock size={16} />
-                <span>{slot.label}</span>
-                {slot.showPrice > 0 && (
-                  <small className="ml-auto opacity-80">
+                <Box size={14} />
+                3D Hall
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('2d')}
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  viewMode === '2d' ? 'bg-white text-[#14100d]' : 'text-[#d4c8be] hover:text-white'
+                }`}
+              >
+                <Grid2X2 size={14} />
+                2D Map
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Sidebar: timings + summary */}
+          <aside className="lg:col-span-3 flex flex-col gap-4">
+            <div className="rounded-2xl border border-white/12 bg-[#140f0c] p-5">
+              <h2 className="text-sm font-semibold text-white mb-3">Showtimes</h2>
+              <div className="flex flex-col gap-2">
+                {slots.length > 0 ? (
+                  slots.map((slot) => (
+                    <button
+                      key={slot.showId}
+                      type="button"
+                      onClick={() => handleSelectSlot(slot)}
+                      className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-sm font-medium cursor-pointer transition ${
+                        selectedSlot?.showId === slot.showId
+                          ? 'border-[#e85a1c] bg-[#e85a1c] text-white'
+                          : 'border-white/10 bg-white/5 text-[#d4c8be] hover:border-white/25'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Clock size={14} />
+                        {slot.label}
+                      </span>
+                      <span className="tabular-nums text-xs opacity-90">
+                        {currency}
+                        {slot.showPrice}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="text-sm text-[#b6aaa0]">No timings for this date.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/12 bg-[#140f0c] p-5 flex flex-col gap-4">
+              <div className="flex items-center justify-between text-xs text-[#b6aaa0]">
+                <span>Legend</span>
+                <span className="tabular-nums">{occupiedSeats.length} taken</span>
+              </div>
+              <div className="flex flex-col gap-2 text-xs text-[#d4c8be]">
+                <span className="flex items-center gap-2.5">
+                  <span className="w-4 h-3.5 rounded-[4px] bg-[#3b312b] border border-white/15" /> Available
+                </span>
+                <span className="flex items-center gap-2.5">
+                  <span className="w-4 h-3.5 rounded-[4px] bg-[#e85a1c]" /> Selected
+                </span>
+                <span className="flex items-center gap-2.5">
+                  <span className="w-4 h-3.5 rounded-[4px] bg-[#1b1715] border border-white/10" /> Booked / Held
+                </span>
+              </div>
+
+              <div className="pt-3 border-t border-white/10 flex flex-col gap-2 text-sm">
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#b6aaa0]">Seats ({selectedSeats.length}/{MAX_SEATS})</span>
+                  <span className="font-semibold text-right truncate max-w-[140px]">
+                    {selectedSeats.length > 0 ? selectedSeats.join(', ') : 'None'}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline">
+                  <span className="text-[#b6aaa0]">Total</span>
+                  <strong className="text-2xl font-bold tabular-nums text-white">
                     {currency}
-                    {slot.showPrice}
-                  </small>
+                    {totalPrice.toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn-primary w-full mt-1"
+                onClick={handleCheckout}
+                disabled={submitting || !selectedSlot || selectedSeats.length === 0}
+              >
+                {submitting ? (
+                  'Locking seats...'
+                ) : (
+                  <>
+                    Proceed to payment
+                    <ArrowRight size={16} />
+                  </>
                 )}
               </button>
-            ))
-          ) : (
-            <p>No timings available for this date.</p>
-          )}
-        </div>
-      </aside>
+            </div>
+          </aside>
 
-      <section className="seat-selection">
-        <h1>{movie ? `Select seats for ${movie.title}` : 'Select Your Seat'}</h1>
-
-        <div className="screen-wrap">
-          <div className="screen-arc" />
-          <p>SCREEN SIDE</p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-6 mb-4 text-xs text-zinc-300">
-          <span className="flex items-center gap-2">
-            <span className="w-4 h-4 rounded border border-white/30 inline-block" /> Available
-          </span>
-          <span className="flex items-center gap-2">
-            <span className="w-4 h-4 rounded bg-pink-500 inline-block" /> Selected
-          </span>
-          <span className="flex items-center gap-2">
-            <span className="w-4 h-4 rounded bg-white/15 opacity-50 inline-block" /> Booked / Held
-          </span>
-        </div>
-
-        <div className="seat-map-scroll scrollbar-thin scrollbar-thumb-rounded scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-          <div className="seat-map">
-            <div className="premium-rows">
-              {['A', 'B'].map((row) => (
-                <div key={row} className="seat-row seat-row--compact">
-                  <span className="seat-row__label">{row}</span>
-                  {Array.from({ length: 9 }, (_, index) => {
-                    const seatId = `${row}${index + 1}`
-                    return (
-                      <Seat
-                        key={seatId}
-                        id={seatId}
-                        isSelected={selectedSeats.includes(seatId)}
-                        isBooked={occupiedSeats.includes(seatId)}
-                        onToggle={() => toggleSeat(seatId)}
-                      />
-                    )
-                  })}
+          {/* Main 3D / 2D stage */}
+          <section className="lg:col-span-9 flex flex-col gap-4 min-w-0">
+            {viewMode === '3d' ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex flex-wrap gap-1.5">
+                    {PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setCameraPreset(p.id)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-medium border cursor-pointer transition ${
+                          cameraPreset === p.id
+                            ? 'bg-white text-[#14100d] border-white'
+                            : 'border-white/15 text-[#d4c8be] hover:border-white/30'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              ))}
-              <SeatNumbers start={1} end={9} indent />
-            </div>
+                <CinemaHall3D
+                  backdropUrl={movie ? imageUrl(movie.backdrop_path || movie.poster_path, 'w1280') : null}
+                  selectedSeats={selectedSeats}
+                  occupiedSeats={occupiedSeats}
+                  onToggleSeat={toggleSeat}
+                  cameraPreset={cameraPreset}
+                  onUnsupported={() => setViewMode('2d')}
+                />
+              </>
+            ) : (
+              <div className="rounded-2xl border border-white/12 bg-[#140f0c] p-6 overflow-x-auto custom-scrollbar">
+                <div className="flex flex-col items-center mb-6">
+                  <div className="w-3/4 max-w-md h-2 rounded-full bg-gradient-to-r from-transparent via-[#ff9460] to-transparent" />
+                  <p className="text-[11px] tracking-[0.25em] text-[#b6aaa0] mt-2">SCREEN SIDE</p>
+                </div>
 
-            <div className="standard-rows">
-              <div className="standard-rows__labels"> </div>
-              <div className="standard-rows__block">
-                {leftRows.map((row) => (
-                  <SeatRow
-                    key={`${row}-left`}
-                    row={row}
-                    start={1}
-                    end={9}
-                    showLabel
-                    selectedSeats={selectedSeats}
-                    occupiedSeats={occupiedSeats}
-                    onToggleSeat={toggleSeat}
-                  />
-                ))}
-                <SeatNumbers start={1} end={9} />
-              </div>
-              <div className="standard-rows__block">
-                {leftRows.map((row) => (
-                  <SeatRow
-                    key={`${row}-right`}
-                    row={row}
-                    start={10}
-                    end={18}
-                    showLabel={false}
-                    selectedSeats={selectedSeats}
-                    occupiedSeats={occupiedSeats}
-                    onToggleSeat={toggleSeat}
-                  />
-                ))}
-                <SeatNumbers showSpacer={false} start={10} end={18} />
-              </div>
-            </div>
-          </div>
-        </div>
+                <div className="seat-map-2d">
+                  <div className="flex flex-col items-center gap-2">
+                    {['A', 'B'].map((row) => (
+                      <div key={row} className="seat-row">
+                        <span className="seat-row__label">{row}</span>
+                        {Array.from({ length: 9 }, (_, index) => {
+                          const seatId = `${row}${index + 1}`
+                          return (
+                            <Seat
+                              key={seatId}
+                              id={seatId}
+                              isSelected={selectedSeats.includes(seatId)}
+                              isBooked={occupiedSeats.includes(seatId)}
+                              onToggle={() => toggleSeat(seatId)}
+                            />
+                          )
+                        })}
+                      </div>
+                    ))}
+                    <SeatNumbers start={1} end={9} indent />
+                  </div>
 
-        {selectedSeats.length > 0 && (
-          <div className="mt-4 mb-2 px-5 py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-zinc-200 flex flex-wrap items-center justify-center gap-4">
-            <span>
-              Seats: <strong>{selectedSeats.join(', ')}</strong> ({selectedSeats.length}/{MAX_SEATS})
-            </span>
-            {selectedSlot?.showPrice > 0 && (
-              <span>
-                Total: <strong>{currency}{totalPrice.toFixed(2)}</strong>
-              </span>
+                  <div className="flex gap-8 mt-4">
+                    <div className="flex flex-col gap-2">
+                      {leftRows.map((row) => (
+                        <SeatRow
+                          key={`${row}-left`}
+                          row={row}
+                          start={1}
+                          end={9}
+                          showLabel
+                          selectedSeats={selectedSeats}
+                          occupiedSeats={occupiedSeats}
+                          onToggleSeat={toggleSeat}
+                        />
+                      ))}
+                      <SeatNumbers start={1} end={9} />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      {leftRows.map((row) => (
+                        <SeatRow
+                          key={`${row}-right`}
+                          row={row}
+                          start={10}
+                          end={18}
+                          showLabel={false}
+                          selectedSeats={selectedSeats}
+                          occupiedSeats={occupiedSeats}
+                          onToggleSeat={toggleSeat}
+                        />
+                      ))}
+                      <SeatNumbers showSpacer={false} start={10} end={18} />
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
-          </div>
-        )}
-
-        <button
-          type="button"
-          className="primary-button checkout-button"
-          onClick={handleCheckout}
-          disabled={submitting || !selectedSlot || selectedSeats.length === 0}
-        >
-          {submitting ? (
-            'Booking...'
-          ) : (
-            <>
-              Proceed to checkout
-              <ArrowRight size={18} />
-            </>
-          )}
-        </button>
-      </section>
+          </section>
+        </div>
+      </div>
     </main>
   )
 }

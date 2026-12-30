@@ -4,7 +4,6 @@ import toast from 'react-hot-toast'
 import AdminShell from '../components/AdminShell'
 import { adminApi } from '../lib/api'
 import { useAppContext } from '../context/Appcontext'
-import '../listshows.css'
 
 const ListShows = () => {
   const { getToken, refreshKey, triggerRefresh, currency } = useAppContext()
@@ -19,14 +18,10 @@ const ListShows = () => {
     try {
       const token = await getToken()
       const res = await adminApi.getShows(token)
-      if (res.success) {
-        setShows(res.shows || [])
-      } else {
-        setError(res.message || 'Failed to load shows.')
-      }
+      if (res.success) setShows(res.shows || [])
+      else setError(res.message || 'Failed to load shows.')
     } catch (err) {
-      console.warn('[ListShows] Backend unreachable.', err.message)
-      setError(err.message || 'Could not connect to server. Please ensure the backend is running.')
+      setError(err.message || 'Could not connect to server.')
     } finally {
       setLoading(false)
     }
@@ -47,8 +42,7 @@ const ListShows = () => {
         }
       } catch (err) {
         if (!active) return
-        console.warn('[ListShows] Backend unreachable.', err.message)
-        setError(err.message || 'Could not connect to server. Please ensure the backend is running.')
+        setError(err.message || 'Could not connect to server.')
       } finally {
         if (active) setLoading(false)
       }
@@ -74,112 +68,89 @@ const ListShows = () => {
     }
   }
 
-  if (loading) {
-    return (
-      <AdminShell title="List Shows">
-        <p className="admin-form__hint">Loading shows…</p>
-      </AdminShell>
-    )
-  }
-
-  if (error) {
-    return (
-      <AdminShell title="List Shows">
+  return (
+    <AdminShell title="Shows" subtitle="Verified paid seats and audited earnings from confirmed bookings.">
+      {loading ? (
+        <p className="text-sm text-[#b6aaa0]">Loading shows…</p>
+      ) : error ? (
         <div className="admin-empty-state">
           <p>{error}</p>
-          <button className="primary-button primary-button--small" type="button" onClick={fetchShows}>
+          <button className="btn-light" type="button" onClick={fetchShows}>
             Retry
           </button>
         </div>
-      </AdminShell>
-    )
-  }
-
-  return (
-    <AdminShell title="List Shows" subtitle="Review upcoming showtimes, confirmed seats, and verified earnings.">
-      {shows.length > 0 ? (
-        <section className="relative rounded-[32px] border border-white/10 bg-white/[0.03] backdrop-blur-xl overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.35)] p-6">
-          <div className="max-h-[700px] overflow-x-auto overflow-y-auto p-4 pr-3 custom-scrollbar rounded-[32px] border border-white/10 bg-gradient-to-br from-[#111827] via-[#0B1120] to-[#09090F]">
-            <table className="w-full border-separate border-spacing-y-4">
-              <thead>
-                <tr>
-                  <th className="px-6 py-4 text-left text-xs uppercase tracking-[0.2em] text-pink-300 font-black">Movie Name</th>
-                  <th className="px-6 py-4 text-left text-xs uppercase tracking-[0.2em] text-pink-300 font-black">Show Time</th>
-                  <th className="px-6 py-4 text-left text-xs uppercase tracking-[0.2em] text-pink-300 font-black">Paid Seats</th>
-                  <th className="px-6 py-4 text-left text-xs uppercase tracking-[0.2em] text-pink-300 font-black">Verified Earnings</th>
-                  <th className="px-6 py-4 text-left text-xs uppercase tracking-[0.2em] text-pink-300 font-black">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shows.map((show) => {
-                  const paidSeats = Number(show.paidSeatsCount ?? 0)
-                  const heldSeats = Number(show.heldSeatsCount ?? 0)
-                  const earnings = Number(show.paidEarnings ?? 0)
-
-                  return (
-                    <tr
-                      key={show._id}
-                      className="bg-white/[0.04] hover:bg-white/[0.07] transition-all duration-300"
-                    >
-                      <td className="px-6 py-5 rounded-l-2xl">
-                        <p className="font-bold text-lg text-white leading-tight">{show.movie?.title || 'Unknown Movie'}</p>
-                        <p className="text-zinc-400 text-sm mt-1">
-                          Price: {currency}
-                          {show.showPrice}
-                        </p>
-                      </td>
-                      <td className="px-6 py-5 text-white font-medium">
-                        {new Date(show.showDateTime).toLocaleString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                      <td className="px-6 py-5">
-                        <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-pink-500/15 text-pink-300 text-sm font-bold border border-pink-500/20">
-                          {paidSeats} Paid
-                        </span>
-                        {heldSeats > 0 && (
-                          <span className="ml-2 inline-flex items-center px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-semibold border border-amber-500/20">
-                            {heldSeats} Held
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-5">
-                        <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 text-sm font-bold border border-emerald-500/20">
-                          {currency}
-                          {earnings.toFixed(2)}
-                        </span>
-                      </td>
-                      <td className="px-6 py-5 rounded-r-2xl">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(show)}
-                          disabled={deletingId === show._id || paidSeats > 0}
-                          title={paidSeats > 0 ? 'Cannot delete show with paid bookings' : 'Delete show'}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/15 text-red-300 border border-red-500/25 hover:bg-red-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                        >
-                          <Trash2 size={14} />
-                          {deletingId === show._id ? 'Deleting...' : 'Delete'}
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : (
-        <div className="flex flex-col items-center justify-center min-h-[300px] text-center rounded-[32px] border border-white/10 bg-white/[0.03] backdrop-blur-xl">
-          <div className="text-6xl mb-5">🎬</div>
-          <h2 className="text-3xl font-black text-white mb-3">No Shows Available</h2>
-          <p className="text-zinc-400 text-lg max-w-md">
-            Add new screenings from the Add Shows page to start managing movie performances.
-          </p>
+      ) : shows.length === 0 ? (
+        <div className="admin-empty-state">
+          <p>No upcoming shows scheduled yet.</p>
         </div>
+      ) : (
+        <section className="admin-panel overflow-x-auto custom-scrollbar">
+          <table className="w-full text-sm text-left min-w-[680px]">
+            <thead>
+              <tr className="border-b border-white/10 text-xs text-[#b6aaa0]">
+                <th className="py-3 pr-4 font-medium">Movie</th>
+                <th className="py-3 px-4 font-medium">Showtime</th>
+                <th className="py-3 px-4 font-medium">Seats</th>
+                <th className="py-3 px-4 font-medium">Verified earnings</th>
+                <th className="py-3 pl-4 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shows.map((show) => {
+                const paidSeats = Number(show.paidSeatsCount ?? 0)
+                const heldSeats = Number(show.heldSeatsCount ?? 0)
+                const earnings = Number(show.paidEarnings ?? 0)
+
+                return (
+                  <tr key={show._id} className="border-b border-white/6 last:border-b-0">
+                    <td className="py-4 pr-4">
+                      <p className="font-semibold text-white">{show.movie?.title || 'Unknown movie'}</p>
+                      <p className="text-xs text-[#b6aaa0] tabular-nums">
+                        {currency}
+                        {show.showPrice} / seat
+                      </p>
+                    </td>
+                    <td className="py-4 px-4 text-[#d4c8be] tabular-nums">
+                      {new Date(show.showDateTime).toLocaleString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 tabular-nums">
+                        {paidSeats} paid
+                      </span>
+                      {heldSeats > 0 && (
+                        <span className="ml-2 inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/25 tabular-nums">
+                          {heldSeats} held
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-4 px-4 font-semibold text-white tabular-nums">
+                      {currency}
+                      {earnings.toFixed(2)}
+                    </td>
+                    <td className="py-4 pl-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(show)}
+                        disabled={deletingId === show._id || paidSeats > 0}
+                        title={paidSeats > 0 ? 'Cannot delete show with paid bookings' : 'Delete show'}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-red-500/12 text-red-300 border border-red-500/25 hover:bg-red-500/20 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition"
+                      >
+                        <Trash2 size={13} />
+                        {deletingId === show._id ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </section>
       )}
     </AdminShell>
   )

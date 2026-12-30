@@ -1,46 +1,9 @@
-import { Star } from 'lucide-react'
+import { ArrowRight, Star } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { showApi } from '../lib/api'
 import { imageUrl } from '../lib/imageUrl'
 import Loading from '../components/Loading'
-
-const formatRuntime = (runtime) => {
-  const hours = Math.floor(runtime / 60)
-  const minutes = runtime % 60
-  return `${hours}h ${minutes}m`
-}
-
-const MovieCard = ({ movie }) => {
-  const releaseYear = movie.release_date ? new Date(movie.release_date).getFullYear() : ''
-  const genres = Array.isArray(movie.genres)
-    ? movie.genres.slice(0, 2).map((genre) => genre.name).join(', ')
-    : ''
-  const rating = Number(movie.vote_average) ? Number(movie.vote_average).toFixed(1) : 'N/A'
-
-  return (
-    <article className="movie-card hover:-translate-y-1 transition duration-300">
-      <img src={imageUrl(movie.backdrop_path || movie.poster_path) || ''} alt={movie.title} className="movie-card__image" />
-      <div className="movie-card__body">
-        <h3>{movie.title}</h3>
-        <p>{[releaseYear, genres, movie.runtime ? formatRuntime(movie.runtime) : ''].filter(Boolean).join(' - ')}</p>
-        <div className="movie-card__actions">
-          <Link
-            to={`/movie/${movie._id}`}
-            className="primary-button primary-button--small"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          >
-            View Details
-          </Link>
-          <span className="movie-card__rating">
-            <Star size={16} fill="currentColor" />
-            {rating}
-          </span>
-        </div>
-      </div>
-    </article>
-  )
-}
 
 const Releases = () => {
   const [upcomingReleases, setUpcomingReleases] = useState([])
@@ -48,49 +11,85 @@ const Releases = () => {
 
   useEffect(() => {
     let cancelled = false
-    const fetchReleases = async () => {
-      try {
-        const data = await showApi.getPublicUpcoming()
+    showApi
+      .getPublicUpcoming()
+      .then((data) => {
         if (!cancelled && data.success) {
           const sorted = [...(data.movies || [])].sort(
             (a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0)
           )
           setUpcomingReleases(sorted)
         }
-      } catch (err) {
-        console.warn('[Releases] Could not fetch upcoming releases.', err.message)
-      } finally {
+      })
+      .catch((err) => console.warn('[Releases] Could not fetch upcoming releases.', err.message))
+      .finally(() => {
         if (!cancelled) setLoading(false)
-      }
-    }
-    fetchReleases()
+      })
     return () => {
       cancelled = true
     }
   }, [])
 
-  if (loading) {
-    return <Loading text="🎬 Loading Upcoming Releases..." subtitle="Fetching upcoming movies for you." />
-  }
-
   return (
-    <main className="releases-page">
-      <section className="content-section">
-        <div className="section-header">
-          <h1 className="text-4xl md:text-5xl font-black bg-gradient-to-r from-red-500 to-yellow-400 bg-clip-text text-transparent tracking-tight mb-8">
-            🎬 Upcoming Releases
-          </h1>
+    <main className="min-h-[80svh] bg-[var(--paper)] text-[var(--ink)] pt-32 pb-24 px-5 md:px-10">
+      <section className="max-w-7xl mx-auto">
+        <div className="mb-12 flex flex-col gap-3 max-w-2xl">
+          <h1 className="ts-display text-4xl md:text-6xl">Upcoming releases</h1>
+          <p className="text-[#6e635a] text-base md:text-lg">
+            Upcoming theatrical films sourced live from TMDB.
+          </p>
         </div>
 
-        {upcomingReleases.length > 0 ? (
-          <div className="movies-grid">
-            {upcomingReleases.map((movie) => (
-              <MovieCard key={movie._id} movie={movie} />
-            ))}
+        {loading ? (
+          <Loading text="Loading upcoming releases..." subtitle="Checking the release calendar." />
+        ) : upcomingReleases.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--line)] bg-white p-14 text-center text-[#6e635a]">
+            No upcoming releases available at the moment.
           </div>
         ) : (
-          <div className="no-releases">
-            <p>No upcoming releases available at the moment.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+            {upcomingReleases.map((movie) => {
+              const rating = Number(movie.vote_average) ? Number(movie.vote_average).toFixed(1) : null
+              return (
+                <Link
+                  key={movie._id}
+                  to={`/movie/${movie._id}`}
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="film-card group"
+                >
+                  <div className="m-zoom aspect-[2/3] w-full bg-[#1a1410]">
+                    <img
+                      src={imageUrl(movie.poster_path || movie.backdrop_path, 'w780') || ''}
+                      alt={movie.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-4 flex flex-col gap-1.5 flex-1 justify-between">
+                    <div>
+                      <h2 className="text-[15px] font-semibold tracking-tight line-clamp-1">{movie.title}</h2>
+                      <p className="text-xs text-[#6e635a] mt-0.5 tabular-nums">
+                        {movie.release_date || 'Date TBA'}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between pt-2">
+                      {rating ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums">
+                          <Star size={11} fill="#e85a1c" className="text-[#e85a1c]" />
+                          {rating}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-[#e85a1c]">
+                        Details
+                        <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              )
+            })}
           </div>
         )}
       </section>

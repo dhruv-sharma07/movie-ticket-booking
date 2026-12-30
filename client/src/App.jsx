@@ -40,14 +40,14 @@ const AdminRoute = ({ children }) => {
 }
 
 const NotFound = () => (
-  <main className="min-h-[65vh] flex flex-col items-center justify-center text-center px-6 py-24 gap-4">
-    <h1 className="text-6xl font-black text-pink-500">404</h1>
-    <h2 className="text-2xl font-bold text-white">Page not found</h2>
-    <p className="text-zinc-400 max-w-md">
+  <main className="min-h-[75vh] bg-[#0c0806] flex flex-col items-center justify-center text-center px-6 py-28 gap-4">
+    <h1 className="ts-display text-7xl text-[#e85a1c]">404</h1>
+    <h2 className="text-2xl font-bold text-[#faf6f0]">Page not found</h2>
+    <p className="text-[#b6aaa0] max-w-md text-sm">
       The page you are looking for does not exist or may have moved.
     </p>
-    <Link to="/" className="primary-button mt-2">
-      Back to Home
+    <Link to="/" className="btn-light mt-2">
+      Back to home
     </Link>
   </main>
 )
