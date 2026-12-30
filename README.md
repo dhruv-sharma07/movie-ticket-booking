@@ -1,105 +1,124 @@
-# 🎬 Movie Ticket Booking System
+# 🎬 QuickShow — Movie Ticket Booking System
 
-A full-stack web application designed to simplify the movie ticket booking experience. Users can browse upcoming and currently playing movies, select showtimes, view dynamic seating layouts, and reserve seats in real time.
+A full-stack **MERN + third-party services** movie ticket booking web application built with React 19, Express 5, MongoDB, Clerk authentication, Stripe Checkout, TMDB API, Geoapify Places API, Inngest background workflows, and Brevo SMTP via Nodemailer.
 
 ---
 
 ## ✨ Features
 
-- **User Authentication:** Secure registration and login.
-- **Movie Catalog:** View current and upcoming movies with descriptions, ratings, genres, and durations.
-- **Showtime & Theater Selection:** Filter movies by date, theater location, and available time slots.
-- **Interactive Seat Selection:** Real-time seat availability visualization (Available, Selected, Reserved).
-- **Booking & Ticket Management:** Summary of selected seats, total pricing, and ticket confirmation.
-- **User Dashboard:** View booking history and active tickets.
-- **Admin Panel:** Manage movies, add/edit showtimes, and configure theater seat layouts.
+### User Features
+- **Authentication & Watchlist:** Sign in via **Clerk** and manage saved favourite movies (`privateMetadata`).
+- **Movie Discovery:** Browse **Now Showing**, **Upcoming Releases** (TMDB `/movie/upcoming`), dynamic hero showcase, live **Search** modal (by title/genre), and embedded **YouTube Trailers**.
+- **Interactive Seat Booking:** Pick dates and showtimes, view the 108-seat layout with legend (Available / Selected / Booked), seat limit (up to 10), and live total price calculation.
+- **Atomic Seat Locking & Payments:** Conditional MongoDB `findOneAndUpdate` prevents double-booking race conditions; seats are held for **10 minutes** with a live countdown timer while **Stripe Checkout** handles multi-seat payments securely.
+- **Ticket Lifecycle:** View booking history with payment status badges (`paid`, `pending`, `expired`, `cancelled`, `refunded`), retry pending payments before expiry, and cancel bookings (automatic Stripe refund for paid tickets before the cutoff window).
+- **Nearby Theatres:** Discover cinemas within 20 km using browser geolocation + **Geoapify Places API**, with Google Maps directions and phone links.
+
+### Admin Features (`/admin/*`)
+- **Role-Protected Dashboard:** Guarded both client-side (`AdminRoute`) and server-side (`protectAdmin` checking Clerk `publicMetadata.role === 'admin'`). Displays total paid bookings, verified revenue, unique active movies, total users, and active showtimes.
+- **Add Shows:** Pick from TMDB now-playing movies, validate future showtimes and positive prices, deduplicate slots, and trigger batched new-show email notifications.
+- **Manage Shows & Bookings:** View accurate **paid** seats and **verified** earnings per show (excluding unpaid holds), delete shows without paid bookings, and filter all bookings by status.
 
 ---
 
 ## 🛠️ Tech Stack
 
-### Frontend
-- **Framework/Library:** React / HTML5 & CSS3
-- **Styling:** Tailwind CSS / Bootstrap
-- **State Management:** Context API / Redux
+| Layer | Technologies |
+| --- | --- |
+| **Frontend (`client/`)** | React 19, Vite 8, Tailwind CSS v4, React Router v7, Context API, Fetch/Axios, `react-hot-toast`, `lucide-react` |
+| **Backend (`server/`)** | Node.js, Express 5 (CommonJS), Mongoose 9, MongoDB |
+| **Auth** | Clerk (`@clerk/react`, `@clerk/express`) |
+| **Payments** | Stripe Checkout + HMAC-verified raw-body webhook + refunds |
+| **Background Jobs** | Inngest v4 (Clerk user sync, 10-min seat-hold expiry + Stripe session expiration, confirmation emails, 8-hr cron reminders for paid bookings) |
+| **Email** | Nodemailer + Brevo SMTP (`smtp-relay.brevo.com:587`) |
+| **External APIs** | TMDB API (retry + keep-alive client), Geoapify Places API |
+| **Testing & Tooling** | Node.js built-in test runner (`node:test`), ESLint 10 |
 
-### Backend
-- **Server:** Node.js (Express)
-- **Database:** MongoDB / PostgreSQL
-- **Authentication:** JSON Web Tokens (JWT)
+---
+
+## 🗄️ Database Schema (`server/models/`)
+
+- **`user`**: `_id` (Clerk user ID), `name`, `email`, `image`
+- **`movie`**: `_id` (TMDB movie ID), `title`, `overview`, `poster_path`, `backdrop_path`, `genres[]`, `casts[]`, `release_date`, `original_language`, `tagline`, `vote_average`, `vote_count`, `runtime`
+- **`show`**: `movie` (ref `movie`), `showDateTime`, `showPrice`, `occupiedSeats` (map of seat ID → user ID), `reminderSent` (Boolean)
+- **`booking`**: `user` (ref `user`), `show` (ref `show`), `amount`, `bookedSeats[]`, `isPaid`, `status` (`pending | paid | expired | cancelled | refunded`), `currency`, `paymentLink`, `checkoutSessionId`, `expiresAt`, `paidAt`, `cancelledAt`, `refundId`
 
 ---
 
 ## 🚀 Getting Started
 
-Follow these steps to set up and run the project on your local machine.
-
 ### Prerequisites
+- Node.js v18+ (tested on Node v24)
+- MongoDB Atlas (or local MongoDB)
+- Accounts/keys for Clerk, TMDB, Stripe, Geoapify, Brevo SMTP, and Inngest
 
-Ensure you have the following installed:
-- [Node.js](https://nodejs.org/) (v16.x or higher)
-- [Git](https://git-scm.com/)
+### Installation
+```bash
+git clone https://github.com/vedbaghel14/movie-ticket-booking.git
+cd movie-ticket-booking
+
+# Install server dependencies
+cd server && npm install
+
+# Install client dependencies
+cd ../client && npm install
+```
+
+### Environment Variables
+Copy the provided templates and fill in your credentials:
+- `server/.env.example` → `server/.env`
+- `client/.env.example` → `client/.env`
+
+### Run Locally
+```bash
+# Terminal 1: Backend (http://localhost:3000)
+cd server && npm run dev
+
+# Terminal 2: Frontend (http://localhost:5173)
+cd client && npm run dev
+
+# Optional Terminal 3: Inngest Dev Server (for local background jobs & emails)
+npx inngest-cli@latest dev -u http://localhost:3000/api/inngest
+```
+
+### Verify Build, Lint & Tests
+```bash
+# Server unit & webhook middleware tests
+cd server && npm test
+
+# Client lint & production build
+cd ../client && npm run lint && npm run build
+```
 
 ---
 
-### Installation
+## 🔌 Key API Routes
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/vedbaghel14/movie-ticket-booking.git](https://github.com/vedbaghel14/movie-ticket-booking.git)
-   cd movie-ticket-booking
-   Install backend dependencies:
+- **Health:** `GET /api/health`
+- **Shows:** `GET /api/shows/public/nowplaying`, `GET /api/shows/public/upcoming`, `GET /api/shows/public/trailers`, `GET /api/shows/public/trailers/:movieId`, `GET /api/shows/all`, `GET /api/shows/:movieId`, `GET /api/shows/nowplaying` *(admin)*, `POST /api/shows/add` *(admin)*, `DELETE /api/shows/:showId` *(admin)*
+- **Booking:** `GET /api/booking/seats/:showId`, `POST /api/booking/create` *(auth)*, `POST /api/booking/pay/:bookingId` *(auth)*, `GET /api/booking/verify/:sessionId` *(auth)*, `POST /api/booking/cancel/:bookingId` *(auth)*, `POST /api/booking/webhook` *(Stripe raw-body webhook)*
+- **User:** `GET /api/user/bookings` *(auth)*, `GET /api/user/favourites` *(auth)*, `POST /api/user/update-favourite` *(auth)*
+- **Admin:** `GET /api/admin/is-admin`, `GET /api/admin/dashboard`, `GET /api/admin/all-shows`, `GET /api/admin/all-bookings?status=all` *(all admin)*
+- **Theatres:** `GET /api/theatres/nearby?lat=...&lng=...`
+- **Inngest:** `ALL /api/inngest`
 
-Bash
-cd backend
-npm install
-Install frontend dependencies:
+---
 
-Bash
-cd ../frontend
-npm install
-⚙️ Environment Variables
-Create a .env file in the backend root directory and configure the following variables:
+## 🤝 Major Fixes & Improvements (Branch `fix/bugs-and-hardening`)
 
-Code snippet
-PORT=5000
-DATABASE_URL=your_database_connection_string
-JWT_SECRET=your_jwt_secret_key
-🏃 Running the Application
-Start the Backend Server:
+- Fixed Stripe multi-seat billing (`quantity: selectedSeats.length` + integer cent rounding via `Math.round`).
+- Fixed Stripe webhook ordering (`express.raw()` registered before `express.json()` and `clerkMiddleware()`), plus automatic refund fallback if a payment arrives after seat-hold expiry.
+- Replaced read-then-write booking check with atomic conditional MongoDB seat locking + rollback compensation.
+- Aligned 10-minute seat hold (`booking.expiresAt`) with Stripe's 30-minute session minimum by calling `checkout.sessions.expire()` on expiry/cancellation, preserving expired bookings instead of deleting audit history.
+- Made payment confirmation atomic across redirect verification and webhook to prevent duplicate confirmation emails.
+- Added `protectUser` middleware, input validation, CORS allowlist, safe Stripe redirect origin validation, HTML escaping in emails, security headers, and centralized error handling.
+- Fixed Inngest `/movie/:id` link, batched email notifications, and paid-only show reminders with `reminderSent` guard.
+- Fixed admin `ListShows` fake earnings calculation, added show deletion & booking status filters, guarded all `/admin/*` client routes, unified API env vars/port (`3000`), added in-app search & trailer modal, upcoming releases endpoint, countdown timers, cancellation/refunds, removed duplicate assets/tutorial leftovers, and achieved clean ESLint + server test suite.
 
-Bash
-cd backend
-npm start
-The server will start running on http://localhost:5000.
+---
 
-Start the Frontend Application:
-
-Bash
-cd frontend
-npm start
-The frontend client will start running on http://localhost:3000.
-
-🗄️ Database Schema Overview
-Users: _id, name, email, password, role
-
-Movies: _id, title, genre, duration, posterUrl, description
-
-Theaters/Screens: _id, name, location, totalSeats, seatLayout
-
-Showtimes: _id, movieId, theaterId, startTime, ticketPrice
-
-Bookings: _id, userId, showtimeId, seatsBooked, totalAmount, status
-
-🤝 Contributing
-Contributions are welcome! Feel free to open an issue or submit a pull request.
-
-Fork the Project
-
-Create your Feature Branch (git checkout -b feature/AmazingFeature)
-
-Commit your Changes (git commit -m 'Add some AmazingFeature')
-
-Push to the Branch (git checkout -b feature/AmazingFeature)
-
-Open a Pull Request
+## 🔜 Planned Next Steps
+- 3D / enhanced interactive UI overhaul
+- Multi-theater & dynamic screen seat layouts with tiered pricing
+- Real-time seat updates via Socket.IO
+- QR-code e-tickets & downloadable PDF receipts
