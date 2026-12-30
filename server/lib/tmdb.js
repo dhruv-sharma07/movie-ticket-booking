@@ -41,6 +41,9 @@ tmdb.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config
+    if (!config) {
+      return Promise.reject(error)
+    }
 
     // Only retry if we haven't already tried 3 times
     config.__retryCount = config.__retryCount ?? 0
