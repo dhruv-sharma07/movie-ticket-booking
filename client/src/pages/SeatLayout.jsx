@@ -251,7 +251,7 @@ const SeatLayout = () => {
   }
 
   return (
-    <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] pt-28 pb-20 px-5 md:px-10">
+    <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] pt-32 pb-20 px-5 md:px-10">
       <div className="max-w-7xl mx-auto">
         {/* Top bar */}
         <div className="flex flex-wrap items-end justify-between gap-6 mb-8">

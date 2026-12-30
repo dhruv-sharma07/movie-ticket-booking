@@ -163,33 +163,29 @@ const CinemaHall3D = ({
         screenMesh.position.set(0, 3.05, -7.2)
         scene.add(screenMesh)
 
-        const loader = new THREE.TextureLoader()
-        loader.setCrossOrigin('anonymous')
-        let screenTex = null
-        const applyScreenTexture = (url) => {
-          if (!url || disposed) return
-          loader.load(
-            url,
-            (tex) => {
-              if (disposed) {
-                tex.dispose()
-                return
-              }
-              tex.colorSpace = THREE.SRGBColorSpace
-              if (screenTex) screenTex.dispose()
-              screenTex = tex
-              screenMat.map = tex
-              screenMat.emissiveMap = tex
-              screenMat.emissive.setHex(0xffffff)
-              screenMat.emissiveIntensity = 0.55
-              screenMat.needsUpdate = true
-            },
-            undefined,
-            () => {}
-          )
-        }
-        stateRef.current.updateScreen = applyScreenTexture
-        if (backdropUrl) applyScreenTexture(backdropUrl)
+        // Procedural cinema screen canvas texture (avoids TMDB CORS errors while rendering rich projection light)
+        const projCanvas = document.createElement('canvas')
+        projCanvas.width = 512
+        projCanvas.height = 256
+        const pctx = projCanvas.getContext('2d')
+        const pg = pctx.createRadialGradient(256, 128, 20, 256, 128, 280)
+        pg.addColorStop(0, '#fff2e2')
+        pg.addColorStop(0.45, '#f08b53')
+        pg.addColorStop(0.82, '#5c2612')
+        pg.addColorStop(1, '#1a0c07')
+        pctx.fillStyle = pg
+        pctx.fillRect(0, 0, 512, 256)
+        pctx.fillStyle = 'rgba(255,255,255,0.06)'
+        for (let y = 0; y < 256; y += 4) pctx.fillRect(0, y, 512, 1)
+        const screenTex = new THREE.CanvasTexture(projCanvas)
+        screenTex.colorSpace = THREE.SRGBColorSpace
+        screenMat.map = screenTex
+        screenMat.emissiveMap = screenTex
+        screenMat.emissive.setHex(0xffffff)
+        screenMat.emissiveIntensity = 0.62
+        screenMat.needsUpdate = true
+
+        stateRef.current.updateScreen = () => {}
 
         // Floor & stepped auditorium risers
         const floor = new THREE.Mesh(

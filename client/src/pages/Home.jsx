@@ -92,6 +92,7 @@ const Home = () => {
         setTrailers(
           dummyTrailers.map((t, idx) => ({
             ...t,
+            image: imageUrl(dummyShowsData[idx]?.backdrop_path || dummyShowsData[idx]?.poster_path, 'w780') || t.image,
             title: dummyShowsData[idx]?.title || `Trailer ${idx + 1}`,
             embedUrl: t.videoUrl.replace('watch?v=', 'embed/'),
           }))

@@ -400,7 +400,6 @@
 }
 
 .qs-nav__links {
-  display: flex;
   align-items: center;
   gap: 4px;
 }
@@ -652,13 +651,14 @@
   display: flex;
   justify-content: center;
   gap: 0.01em;
-  font-size: clamp(3.4rem, 15.5vw, 15rem);
+  font-size: clamp(2.6rem, 13.2vw, 13rem);
   font-weight: 800;
   letter-spacing: -0.05em;
-  line-height: 0.82;
+  line-height: 0.85;
   color: rgba(250, 246, 240, 0.94);
   user-select: none;
   overflow: hidden;
+  max-width: 100%;
 }
 
 .footer-wordmark span {
