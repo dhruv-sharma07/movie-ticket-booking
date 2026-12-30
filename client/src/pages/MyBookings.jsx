@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { ArrowRight } from 'lucide-react'
 import { dateFormat } from '../lib/dateFormat'
@@ -42,8 +41,7 @@ const STATUS_STYLE = {
 }
 
 const MyBookings = () => {
-  const { user, isLoaded, getToken, currency } = useAppContext()
-  const { openSignIn } = useClerk()
+  const { user, isLoaded, openSignIn, getToken, currency } = useAppContext()
   const location = useLocation()
   const verifiedRef = useRef(new Set())
 

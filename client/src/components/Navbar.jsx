@@ -1,7 +1,7 @@
 import { Film, MenuIcon, Search, TicketPlus, XIcon } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useState, useEffect, useMemo } from 'react'
-import { useClerk, UserButton, useUser } from '@clerk/react'
+import { UserButton } from '@clerk/react'
 import { useAppContext } from '../context/Appcontext'
 import { showApi } from '../lib/api'
 import { imageUrl } from '../lib/imageUrl'
@@ -23,9 +23,7 @@ const Navbar = () => {
   const [showNavbar, setShowNavbar] = useState(true)
   const [isLightSurface, setIsLightSurface] = useState(false)
 
-  const { user } = useUser()
-  const { openSignIn } = useClerk()
-  const { shows, isAdmin } = useAppContext()
+  const { user, openSignIn, hasClerk, shows, isAdmin } = useAppContext()
   const navigate = useNavigate()
   const { pathname } = useLocation()
 
@@ -151,7 +149,7 @@ const Navbar = () => {
               <Search size={17} />
             </button>
 
-            {!user ? (
+            {!user || !hasClerk ? (
               <button onClick={openSignIn} className="qs-nav__cta" type="button">
                 Log in
               </button>

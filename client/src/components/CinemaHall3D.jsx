@@ -411,10 +411,11 @@ const CinemaHall3D = ({
           rafId = window.requestAnimationFrame(animate)
           if (document.hidden) return
           const base = CAMERA_PRESETS[stateRef.current.preset] || CAMERA_PRESETS.center
-          const radius = Math.hypot(base.pos[0], base.pos[2])
+          const scale = camera.aspect < 1.15 ? 1.38 : 1
+          const radius = Math.hypot(base.pos[0], base.pos[2]) * scale
           camPosTarget.set(
             Math.sin(orbitAzimuth) * radius,
-            Math.max(1.8, base.pos[1] + orbitElev),
+            Math.max(1.8, base.pos[1] * scale + orbitElev),
             Math.cos(orbitAzimuth) * radius
           )
           camera.position.lerp(camPosTarget, 0.08)

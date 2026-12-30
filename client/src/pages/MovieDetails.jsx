@@ -11,9 +11,9 @@ import {
 } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
-import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { showApi, userApi } from '../lib/api'
+import { dummyShowsData, dummyTrailers } from '../assets/assets'
 import { useAppContext } from '../context/Appcontext'
 import { imageUrl } from '../lib/imageUrl'
 import Loading from '../components/Loading'
@@ -44,11 +44,34 @@ const MovieDetails = () => {
 
   const { id } = useParams()
   const navigate = useNavigate()
-  const { openSignIn } = useClerk()
-  const { user, getToken, favouriteMovies, fetchFavouriteMovies } = useAppContext()
+  const { user, openSignIn, isPreviewMode, getToken, favouriteMovies, fetchFavouriteMovies } = useAppContext()
 
   useEffect(() => {
     let cancelled = false
+    if (isPreviewMode) {
+      Promise.resolve().then(() => {
+        if (cancelled) return
+        const found = dummyShowsData.find((m) => String(m._id) === String(id)) || dummyShowsData[0]
+        const today = new Date()
+        const dateTime = {}
+        for (let i = 0; i < 4; i += 1) {
+          const d = new Date(today.getTime() + i * 24 * 60 * 60 * 1000)
+          const key = d.toISOString().split('T')[0]
+          dateTime[key] = [
+            { time: `${key}T13:00:00.000Z`, showid: `demo-${found._id}-${i}-1`, showPrice: 12 },
+            { time: `${key}T16:30:00.000Z`, showid: `demo-${found._id}-${i}-2`, showPrice: 14 },
+            { time: `${key}T20:00:00.000Z`, showid: `demo-${found._id}-${i}-3`, showPrice: 16 },
+          ]
+        }
+        setShow({ success: true, movie: found, dateTime })
+        setRecommendations(dummyShowsData.filter((m) => String(m._id) !== String(found._id)).slice(0, 4))
+        setError(null)
+        setLoading(false)
+      })
+      return () => {
+        cancelled = true
+      }
+    }
     showApi
       .getSingle(id)
       .then((data) => {
@@ -69,9 +92,10 @@ const MovieDetails = () => {
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, isPreviewMode])
 
   useEffect(() => {
+    if (isPreviewMode) return undefined
     let cancelled = false
     showApi
       .getPublicNowPlaying()
@@ -84,7 +108,7 @@ const MovieDetails = () => {
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, isPreviewMode])
 
   const isFavorite =
     favOverride !== null
@@ -95,6 +119,13 @@ const MovieDetails = () => {
   const activeDate = selectedDate && dateKeys.includes(selectedDate) ? selectedDate : dateKeys[0] || null
 
   const handleTrailer = async () => {
+    if (isPreviewMode) {
+      const sample = dummyTrailers[0]
+      if (sample?.videoUrl) {
+        setTrailerUrl(sample.videoUrl.replace('watch?v=', 'embed/'))
+        return
+      }
+    }
     setTrailerLoading(true)
     try {
       const data = await showApi.getTrailerByMovie(id)

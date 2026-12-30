@@ -1,9 +1,9 @@
 import { ArrowRight, Box, Clock, Grid2X2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useClerk } from '@clerk/react'
 import toast from 'react-hot-toast'
 import { showApi, bookingApi } from '../lib/api'
+import { dummyShowsData } from '../assets/assets'
 import { imageUrl } from '../lib/imageUrl'
 import { useAppContext } from '../context/Appcontext'
 import CinemaHall3D from '../components/CinemaHall3D'
@@ -68,8 +68,7 @@ const SeatNumbers = ({ start, end, showSpacer = true, indent }) => {
 
 const SeatLayout = () => {
   const { id, date } = useParams()
-  const { openSignIn } = useClerk()
-  const { user, getToken, currency } = useAppContext()
+  const { user, openSignIn, isPreviewMode, getToken, currency } = useAppContext()
 
   const [movie, setMovie] = useState(null)
   const [slots, setSlots] = useState([])
@@ -90,6 +89,25 @@ const SeatLayout = () => {
 
   useEffect(() => {
     let cancelled = false
+    if (isPreviewMode) {
+      Promise.resolve().then(() => {
+        if (cancelled) return
+        const found = dummyShowsData.find((m) => String(m._id) === String(id)) || dummyShowsData[0]
+        setMovie(found)
+        setSlots([
+          { showId: `demo-${found._id}-1`, isoTime: `${date}T13:00:00.000Z`, showPrice: 12, label: '01:00 PM' },
+          { showId: `demo-${found._id}-2`, isoTime: `${date}T16:30:00.000Z`, showPrice: 14, label: '04:30 PM' },
+          { showId: `demo-${found._id}-3`, isoTime: `${date}T20:00:00.000Z`, showPrice: 16, label: '08:00 PM' },
+        ])
+        setSelectedSlotId(`demo-${found._id}-2`)
+        setOccupiedSeats(['C5', 'C6', 'D8', 'D9', 'E11', 'E12', 'B4'])
+        setError(null)
+        setLoading(false)
+      })
+      return () => {
+        cancelled = true
+      }
+    }
     const fetchShow = async () => {
       try {
         const data = await showApi.getSingle(id)
@@ -134,10 +152,10 @@ const SeatLayout = () => {
     return () => {
       cancelled = true
     }
-  }, [id, date])
+  }, [id, date, isPreviewMode])
 
   const fetchOccupiedSeats = useCallback(async (showId) => {
-    if (!showId) return
+    if (!showId || isPreviewMode) return
     try {
       const data = await bookingApi.getOccupiedSeats(showId)
       if (data.success) {
@@ -148,7 +166,7 @@ const SeatLayout = () => {
     } catch (err) {
       console.warn('[SeatLayout] Could not fetch occupied seats.', err.message)
     }
-  }, [])
+  }, [isPreviewMode])
 
   const handleSelectSlot = (slot) => {
     setSelectedSlotId(slot.showId)
@@ -178,6 +196,10 @@ const SeatLayout = () => {
     }
     if (selectedSeats.length === 0) {
       toast.error('Please select at least one seat.')
+      return
+    }
+    if (isPreviewMode) {
+      toast('Preview mode: add Clerk, MongoDB & Stripe keys in .env to complete real payment.')
       return
     }
     if (!user) {

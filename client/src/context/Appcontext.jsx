@@ -1,15 +1,21 @@
 import { createContext, useState, useEffect, useContext, useCallback } from 'react'
 import axios from 'axios'
-import { useAuth, useUser } from '@clerk/react'
+import { useAuth, useClerk, useUser } from '@clerk/react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { API_ORIGIN, adminApi, showApi, userApi } from '../lib/api'
+import { dummyShowsData } from '../assets/assets'
 
 const AppContext = createContext()
+// eslint-disable-next-line react-refresh/only-export-components
+export const HAS_CLERK = Boolean(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY)
 
 axios.defaults.baseURL = API_ORIGIN
 
-export const AppProvider = ({ children }) => {
+/**
+ * Full live provider backed by Clerk + Express API (used when VITE_CLERK_PUBLISHABLE_KEY is set).
+ */
+export const ClerkAppProvider = ({ children }) => {
   const [isAdmin, setIsAdmin] = useState(false)
   const [adminLoading, setAdminLoading] = useState(true)
   const [favouriteMovies, setFavouriteMovies] = useState([])
@@ -18,6 +24,7 @@ export const AppProvider = ({ children }) => {
 
   const { user, isLoaded } = useUser()
   const { getToken } = useAuth()
+  const { openSignIn } = useClerk()
   const navigate = useNavigate()
   const currency = import.meta.env.VITE_CURRENCY_SYMBOL ?? '$'
 
@@ -134,11 +141,14 @@ export const AppProvider = ({ children }) => {
   const value = {
     axios,
     currency,
+    hasClerk: true,
+    isPreviewMode: false,
     fetchIsAdmin,
     fetchShows,
     user,
     isLoaded,
     getToken,
+    openSignIn,
     navigate,
     isAdmin,
     adminLoading,
@@ -151,6 +161,47 @@ export const AppProvider = ({ children }) => {
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }
+
+/**
+ * Safe read-only UI preview provider used ONLY when VITE_CLERK_PUBLISHABLE_KEY is not set.
+ * Does NOT bypass auth or admin access: user remains signed out and isAdmin remains false.
+ */
+export const PreviewAppProvider = ({ children }) => {
+  const navigate = useNavigate()
+  const currency = import.meta.env.VITE_CURRENCY_SYMBOL ?? '$'
+  const [shows] = useState(() => dummyShowsData)
+
+  const openSignIn = useCallback(() => {
+    toast('Preview mode: add VITE_CLERK_PUBLISHABLE_KEY to client/.env for live sign-in.')
+  }, [])
+
+  const noop = useCallback(async () => null, [])
+
+  const value = {
+    axios,
+    currency,
+    hasClerk: false,
+    isPreviewMode: true,
+    fetchIsAdmin: noop,
+    fetchShows: noop,
+    user: null,
+    isLoaded: true,
+    getToken: noop,
+    openSignIn,
+    navigate,
+    isAdmin: false,
+    adminLoading: false,
+    shows,
+    favouriteMovies: [],
+    fetchFavouriteMovies: noop,
+    triggerRefresh: () => {},
+    refreshKey: 0,
+  }
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+export const AppProvider = HAS_CLERK ? ClerkAppProvider : PreviewAppProvider
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const useAppContext = () => useContext(AppContext)

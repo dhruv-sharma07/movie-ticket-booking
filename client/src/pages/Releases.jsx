@@ -2,15 +2,28 @@ import { ArrowRight, Star } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { showApi } from '../lib/api'
+import { dummyShowsData } from '../assets/assets'
+import { useAppContext } from '../context/Appcontext'
 import { imageUrl } from '../lib/imageUrl'
 import Loading from '../components/Loading'
 
 const Releases = () => {
+  const { isPreviewMode } = useAppContext()
   const [upcomingReleases, setUpcomingReleases] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
+    if (isPreviewMode) {
+      Promise.resolve().then(() => {
+        if (cancelled) return
+        setUpcomingReleases(dummyShowsData.slice().reverse())
+        setLoading(false)
+      })
+      return () => {
+        cancelled = true
+      }
+    }
     showApi
       .getPublicUpcoming()
       .then((data) => {
@@ -28,7 +41,7 @@ const Releases = () => {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [isPreviewMode])
 
   return (
     <main className="min-h-[80svh] bg-[var(--paper)] text-[var(--ink)] pt-32 pb-24 px-5 md:px-10">

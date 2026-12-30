@@ -14,11 +14,25 @@ import AddShows from './pages/AddShows'
 import ListShows from './pages/ListShows'
 import ListBookings from './pages/ListBookings'
 import Favourite from './pages/Favourite'
-import { useAppContext } from './context/Appcontext'
+import { useAppContext, HAS_CLERK } from './context/Appcontext'
 import { SignIn } from '@clerk/react'
 
 const AdminRoute = ({ children }) => {
   const { user, isLoaded, isAdmin, adminLoading } = useAppContext()
+
+  if (!HAS_CLERK) {
+    return (
+      <main className="min-h-screen bg-[#0c0806] text-[#faf6f0] flex flex-col items-center justify-center text-center px-6 gap-4">
+        <h1 className="ts-h2 text-3xl">Admin access locked in preview mode</h1>
+        <p className="text-[#b6aaa0] max-w-md text-sm">
+          Configure Clerk and backend environment variables in <code>client/.env</code> and <code>server/.env</code> to sign in as an administrator.
+        </p>
+        <Link to="/" className="btn-light mt-2">
+          Back to home
+        </Link>
+      </main>
+    )
+  }
 
   if (!isLoaded || (user && adminLoading)) {
     return <Loading text="Verifying access..." subtitle="Checking administrator permissions." />

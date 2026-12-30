@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, Clock, MapPin, Play, ShieldCheck, Star } from 'lucide-react'
 import { useAppContext } from '../context/Appcontext'
 import { showApi } from '../lib/api'
+import { dummyShowsData, dummyTrailers } from '../assets/assets'
 import { imageUrl } from '../lib/imageUrl'
 import CinemaStage3D from '../components/CinemaStage3D'
 import Reveal from '../components/Reveal'
@@ -70,7 +71,7 @@ const EditorialMovieCard = ({ movie }) => {
 }
 
 const Home = () => {
-  const { shows } = useAppContext()
+  const { shows, isPreviewMode } = useAppContext()
   const [nowPlaying, setNowPlaying] = useState([])
   const [upcoming, setUpcoming] = useState([])
   const [trailers, setTrailers] = useState([])
@@ -83,6 +84,23 @@ const Home = () => {
 
   useEffect(() => {
     let active = true
+    if (isPreviewMode) {
+      Promise.resolve().then(() => {
+        if (!active) return
+        setNowPlaying(dummyShowsData)
+        setUpcoming(dummyShowsData.slice().reverse())
+        setTrailers(
+          dummyTrailers.map((t, idx) => ({
+            ...t,
+            title: dummyShowsData[idx]?.title || `Trailer ${idx + 1}`,
+            embedUrl: t.videoUrl.replace('watch?v=', 'embed/'),
+          }))
+        )
+      })
+      return () => {
+        active = false
+      }
+    }
     Promise.allSettled([
       showApi.getPublicNowPlaying(),
       showApi.getPublicUpcoming(),
@@ -96,7 +114,7 @@ const Home = () => {
     return () => {
       active = false
     }
-  }, [])
+  }, [isPreviewMode])
 
   // Lightweight scroll-driven progress for CSS 3D perspective lift & pinned finale
   useEffect(() => {
